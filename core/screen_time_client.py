@@ -24,6 +24,10 @@ except ImportError:
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 
+_EVENT_RE = re.compile(
+    r'time="(?P<ts>[^"]+)" type=(?P<type>\S+) package=(?P<pkg>\S+)'
+)
+
 # Human-readable names for well-known package IDs
 KNOWN_APPS: dict[str, str] = {
     "com.instagram.android": "Instagram",
@@ -50,6 +54,16 @@ KNOWN_APPS: dict[str, str] = {
     "com.chess": "Chess.com",
     "com.google.android.calendar": "Google Calendar",
     "com.kakao.talk": "KakaoTalk",
+    "notion.id": "Notion",
+    "com.beeper.android": "Beeper",
+    "fr.leboncoin": "Leboncoin",
+    "com.google.android.apps.messaging": "Messages Google",
+    "deezer.android.app": "Deezer",
+    "com.supercell.brawlstars": "Brawl Stars",
+    "com.google.android.apps.docs.editors.docs": "Google Docs",
+    "com.google.android.apps.docs.editors.sheets": "Google Sheets",
+    "com.google.android.apps.docs": "Google Drive",
+    "com.google.android.youtube": "YouTube",
 }
 
 # Package prefixes that are internal system services (skipped in output)
@@ -73,6 +87,7 @@ _SYSTEM_PREFIXES = (
     "com.samsung.android.server",
     "com.samsung.android.incallui",
     "com.samsung.android.dialer",
+    "com.sec.android.app.launcher",  # Samsung home screen (not counted as screen time)
 )
 
 
@@ -122,99 +137,76 @@ class AdbClient:
 
     def get_weekly_usage(self) -> list[dict]:
         """Return per-app foreground usage for the current week (Mon–now)."""
-        now = datetime.now(timezone.utc)
+        now = datetime.now()  # local time, matches dumpsys timestamps
         week_start = (now - timedelta(days=now.weekday())).replace(
             hour=0, minute=0, second=0, microsecond=0
         )
-        start_ms = int(week_start.timestamp() * 1000)
-        end_ms = int(now.timestamp() * 1000)
-
-        # Primary: cmd usagestats (requires shell permission, works via ADB)
-        try:
-            raw = self.shell(f"cmd usagestats query-usage-stats 1 {start_ms} {end_ms}")
-            apps = _parse_cmd_output(raw)
-            if apps:
-                return sorted(apps, key=lambda x: x["foreground_minutes"], reverse=True)
-        except Exception:
-            pass
-
-        # Fallback: parse dumpsys usagestats (always available via ADB shell)
         raw = self.shell("dumpsys usagestats")
-        apps = _parse_dumpsys_weekly(raw, week_start)
+        apps = _parse_events_weekly(raw, week_start, now)
         return sorted(apps, key=lambda x: x["foreground_minutes"], reverse=True)
 
 
-def _parse_cmd_output(raw: str) -> list[dict]:
-    """Parse `cmd usagestats query-usage-stats` output — one UsageStats{} per line."""
-    pattern = re.compile(
-        r"mPackageName=(?P<pkg>\S+?)(?:[,}]).*?mTotalTimeInForeground=(?P<ms>\d+)"
-    )
-    seen: dict[str, float] = {}
+def _parse_events_weekly(raw: str, week_start: datetime, now: datetime) -> list[dict]:
+    """
+    Compute per-app foreground time from ACTIVITY_RESUMED/PAUSED events.
+    Only counts sessions that overlap with [week_start, now].
+    Screen going off (SCREEN_NON_INTERACTIVE) ends all running sessions.
+    """
+    totals: dict[str, float] = {}
+    active: dict[str, datetime] = {}  # package -> session start
+    screen_on = True
+
     for line in raw.splitlines():
-        m = pattern.search(line)
+        m = _EVENT_RE.search(line)
         if not m:
             continue
+        try:
+            ts = datetime.strptime(m.group("ts"), "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+
+        if ts < week_start:
+            continue
+
+        event_type = m.group("type")
         pkg = m.group("pkg")
-        ms = int(m.group("ms"))
-        if ms <= 0 or _is_system_package(pkg):
-            continue
-        seen[pkg] = seen.get(pkg, 0.0) + ms
-    return [
-        {
-            "package": pkg,
-            "name": _resolve_app_name(pkg),
-            "foreground_minutes": round(ms_total / 60000, 1),
-        }
-        for pkg, ms_total in seen.items()
-    ]
 
+        if event_type == "SCREEN_NON_INTERACTIVE":
+            screen_on = False
+            for p, start in list(active.items()):
+                elapsed = (min(ts, now) - max(start, week_start)).total_seconds()
+                if elapsed > 0:
+                    totals[p] = totals.get(p, 0.0) + elapsed
+            active.clear()
 
-def _parse_dumpsys_weekly(raw: str, week_start: datetime) -> list[dict]:
-    """
-    Parse `dumpsys usagestats` and aggregate daily buckets that fall within the
-    current week (week_start date through today).
-    """
-    seen: dict[str, float] = {}
-    in_current_week = False
-    current_pkg: str | None = None
+        elif event_type == "SCREEN_INTERACTIVE":
+            screen_on = True
 
-    date_re = re.compile(r"Begin time:\s*(\d{4}-\d{2}-\d{2})")
-    pkg_re = re.compile(r'^\s*package="?([^\s"]+)"?')
-    time_re = re.compile(r"totalTimeInForeground=(\d+)")
+        elif event_type == "ACTIVITY_RESUMED":
+            if screen_on and not _is_system_package(pkg):
+                active[pkg] = ts
 
-    for line in raw.splitlines():
-        date_m = date_re.search(line)
-        if date_m:
-            try:
-                row_date = datetime.fromisoformat(date_m.group(1))
-                in_current_week = row_date.date() >= week_start.date()
-            except ValueError:
-                in_current_week = False
-            current_pkg = None
-            continue
+        elif event_type in ("ACTIVITY_PAUSED", "ACTIVITY_STOPPED"):
+            if pkg in active:
+                start = active.pop(pkg)
+                elapsed = (min(ts, now) - max(start, week_start)).total_seconds()
+                if elapsed > 0:
+                    totals[pkg] = totals.get(pkg, 0.0) + elapsed
 
-        if not in_current_week:
-            continue
-
-        pkg_m = pkg_re.match(line)
-        if pkg_m:
-            current_pkg = pkg_m.group(1)
-            continue
-
-        time_m = time_re.search(line)
-        if time_m and current_pkg:
-            if not _is_system_package(current_pkg):
-                seen[current_pkg] = seen.get(current_pkg, 0.0) + int(time_m.group(1))
-            current_pkg = None
+    # Close any sessions still open at the time of the dump
+    for pkg, start in active.items():
+        elapsed = (now - max(start, week_start)).total_seconds()
+        if elapsed > 0:
+            totals[pkg] = totals.get(pkg, 0.0) + elapsed
 
     return [
         {
             "package": pkg,
             "name": _resolve_app_name(pkg),
-            "foreground_minutes": round(ms / 60000, 1),
+            "foreground_minutes": round(secs / 60, 1),
         }
-        for pkg, ms in seen.items()
-        if ms > 0
+        for pkg, secs in totals.items()
+        if secs >= 60
     ]
 
 
