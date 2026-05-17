@@ -5,15 +5,14 @@ Lancer :
     python3 -m bots.webhook_server            # port 8080 par défaut
     python3 -m bots.webhook_server --port 9000
 
-Exposer publiquement (requis pour Notion) :
-    ngrok http 8080
-
-Configurer le bouton Notion :
+Configurer le bouton Notion (plan gratuit) :
     1. Base Notion → Properties → + → Button → nommer "Sync health data"
-    2. Automation → "When button clicked" → "Send webhook"
-       URL    : https://<ton-tunnel>.ngrok.io/sync-health-data
-       Method : POST
-       Header : X-Webhook-Secret = <valeur de WEBHOOK_SECRET dans .env>
+    2. Automation → "When button clicked" → "Ouvrir une page, un formulaire ou une URL"
+       URL : http://localhost:8080/sync-health-data
+    3. Le navigateur s'ouvre, affiche la confirmation, et le bot tourne en arrière-plan.
+
+POST /sync-health-data avec header X-Webhook-Secret reste disponible
+    pour une intégration future avec un forfait Notion Plus ou un webhook externe.
 """
 from __future__ import annotations
 
@@ -81,7 +80,46 @@ def _verify_secret(request_secret: str | None) -> bool:
     )
 
 
+_HTML_BUSY = """<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
+<title>Sync en cours</title></head><body>
+<h2>&#9203; Sync d&eacute;j&agrave; en cours</h2>
+<p>Un sync est d&eacute;j&agrave; actif. Patiente quelques instants puis ferme cette fen&ecirc;tre.</p>
+</body></html>""".encode("utf-8")
+
+_HTML_OK = """<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
+<title>Sync Health Data</title>
+<style>body{font-family:sans-serif;max-width:480px;margin:80px auto;text-align:center}
+h2{color:#2ecc71}p{color:#555}</style></head><body>
+<h2>&#9989; Sync lanc&eacute;</h2>
+<p>Les donn&eacute;es Strava sont en cours de r&eacute;cup&eacute;ration.<br>
+La page Notion de cette semaine sera mise &agrave; jour dans quelques secondes.</p>
+<p><small>Tu peux fermer cet onglet.</small></p>
+</body></html>""".encode("utf-8")
+
+
 class _Handler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        if self.path.rstrip("/") != "/sync-health-data":
+            self._send(404, b"Not found", "text/plain")
+            return
+
+        if not _run_lock.acquire(blocking=False):
+            self._send(409, _HTML_BUSY, "text/html")
+            return
+
+        self._send(200, _HTML_OK, "text/html")
+
+        def _background():
+            try:
+                summary = _run_bot()
+                print(f"[webhook] sync complete: {summary}")
+            except Exception as exc:
+                print(f"[webhook] sync failed: {exc}")
+            finally:
+                _run_lock.release()
+
+        threading.Thread(target=_background, daemon=True).start()
+
     def do_POST(self) -> None:
         if self.path.rstrip("/") != "/sync-health-data":
             self._respond(404, {"error": "not found"})
@@ -109,13 +147,16 @@ class _Handler(BaseHTTPRequestHandler):
 
         threading.Thread(target=_background, daemon=True).start()
 
+    def _send(self, code: int, body: bytes, content_type: str) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def _respond(self, code: int, body: dict) -> None:
         payload = json.dumps(body).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(payload)))
-        self.end_headers()
-        self.wfile.write(payload)
+        self._send(code, payload, "application/json")
 
     def log_message(self, fmt: str, *args: object) -> None:
         print(f"[webhook] {self.address_string()} — {fmt % args}")
