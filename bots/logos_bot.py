@@ -1,0 +1,65 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parents[1]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from core.screen_time_client import get_screen_time_summary
+from core.notion_api import upsert_screen_time
+
+
+def run(
+    host: str | None = None,
+    top_n: int = 5,
+    push_to_notion: bool = True,
+) -> dict:
+    summary = get_screen_time_summary(host=host, top_n=top_n)
+    total = summary["total_screen_time_minutes"]
+    top_apps = summary["top_apps"]
+
+    print(f"Temps d'écran hebdomadaire : {total} min ({round(total / 60, 1)} h)")
+    for app in top_apps:
+        print(f"  {app['name']:30s} {app['foreground_minutes']} min")
+
+    notion_page = None
+    if push_to_notion:
+        top_apps_text = ", ".join(
+            f"{app['name']} ({app['foreground_minutes']}min)" for app in top_apps
+        )
+        metrics = {
+            "screen_time_minutes": total,
+            "top_apps_text": top_apps_text,
+        }
+        print(json.dumps({"screen_time": metrics}, indent=2, ensure_ascii=True))
+        try:
+            notion_page = upsert_screen_time(metrics)
+            print("Notion : métriques temps d'écran poussées avec succès.")
+        except Exception as exc:
+            print(f"Notion : échec — {exc}")
+
+    return {"summary": summary, "notion_page": notion_page}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Récupère les stats Samsung via ADB WiFi et pousse vers Notion."
+    )
+    parser.add_argument(
+        "--host",
+        default=None,
+        help="IP du Samsung (ex: 192.168.1.42). Remplace SAMSUNG_ADB_HOST dans .env.",
+    )
+    parser.add_argument("--top-n", type=int, default=5, help="Nombre d'apps à lister.")
+    parser.add_argument("--no-notion", action="store_true", help="Ne pas pousser vers Notion.")
+    args = parser.parse_args()
+    run(host=args.host, top_n=args.top_n, push_to_notion=not args.no_notion)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

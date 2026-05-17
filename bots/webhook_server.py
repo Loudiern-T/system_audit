@@ -1,15 +1,9 @@
 """
-Webhook server — point d'entrée pour le bouton Notion "Sync health data".
+Webhook server — points d'entrée pour les boutons Notion.
 
-Lancer :
-    python3 -m bots.webhook_server            # port 8080 par défaut
-    python3 -m bots.webhook_server --port 9000
-
-Configurer le bouton Notion (plan gratuit) :
-    1. Base Notion → Properties → + → Button → nommer "Sync health data"
-    2. Automation → "When button clicked" → "Ouvrir une page, un formulaire ou une URL"
-       URL : http://localhost:8090/sync-health-data
-    3. Le navigateur s'ouvre, affiche la confirmation, et le bot tourne en arrière-plan.
+Endpoints GET (boutons Notion plan gratuit via "Ouvrir une URL") :
+    /sync-health-data   — lance vigueur_bot (Strava → Notion)
+    /sync-screen-time   — lance logos_bot   (Samsung ADB → Notion)
 
 POST /sync-health-data avec header X-Webhook-Secret reste disponible
     pour une intégration future avec un forfait Notion Plus ou un webhook externe.
@@ -50,7 +44,7 @@ load_dotenv(ROOT_DIR / ".env")
 _run_lock = threading.Lock()
 
 
-def _run_bot() -> str:
+def _run_vigueur_bot() -> str:
     from bots.vigueur_bot import run as vigueur_run
     result = vigueur_run()
     latest = result.get("load_history", [{}])[-1] if result.get("load_history") else {}
@@ -68,6 +62,20 @@ def _run_bot() -> str:
     )
 
 
+def _run_logos_bot() -> str:
+    from bots.logos_bot import run as logos_run
+    result = logos_run()
+    summary = result.get("summary", {})
+    return json.dumps(
+        {
+            "status": "ok",
+            "total_screen_time_minutes": summary.get("total_screen_time_minutes"),
+            "top_apps": [a["name"] for a in summary.get("top_apps", [])],
+        },
+        ensure_ascii=True,
+    )
+
+
 def _verify_secret(request_secret: str | None) -> bool:
     expected = os.getenv("WEBHOOK_SECRET", "")
     if not expected:
@@ -80,26 +88,50 @@ def _verify_secret(request_secret: str | None) -> bool:
     )
 
 
-_HTML_BUSY = """<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
-<title>Sync en cours</title></head><body>
-<h2>&#9203; Sync d&eacute;j&agrave; en cours</h2>
-<p>Un sync est d&eacute;j&agrave; actif. Patiente quelques instants puis ferme cette fen&ecirc;tre.</p>
-</body></html>""".encode("utf-8")
+_STYLE = (
+    "<style>body{font-family:sans-serif;max-width:480px;margin:80px auto;text-align:center}"
+    "h2{color:#2ecc71}p{color:#555}</style>"
+)
 
-_HTML_OK = """<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">
-<title>Sync Health Data</title>
-<style>body{font-family:sans-serif;max-width:480px;margin:80px auto;text-align:center}
-h2{color:#2ecc71}p{color:#555}</style></head><body>
-<h2>&#9989; Sync lanc&eacute;</h2>
-<p>Les donn&eacute;es Strava sont en cours de r&eacute;cup&eacute;ration.<br>
-La page Notion de cette semaine sera mise &agrave; jour dans quelques secondes.</p>
-<p><small>Tu peux fermer cet onglet.</small></p>
-</body></html>""".encode("utf-8")
+_HTML_BUSY = (
+    '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">'
+    "<title>Sync en cours</title></head><body>"
+    "<h2>&#9203; Sync d&eacute;j&agrave; en cours</h2>"
+    "<p>Un sync est d&eacute;j&agrave; actif. Patiente quelques instants puis ferme cette fen&ecirc;tre.</p>"
+    "</body></html>"
+).encode("utf-8")
+
+_HTML_OK_VIGUEUR = (
+    '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">'
+    f"<title>Sync Health Data</title>{_STYLE}</head><body>"
+    "<h2>&#9989; Sync Strava lanc&eacute;</h2>"
+    "<p>Les donn&eacute;es Strava sont en cours de r&eacute;cup&eacute;ration.<br>"
+    "La page Notion de cette semaine sera mise &agrave; jour dans quelques secondes.</p>"
+    "<p><small>Tu peux fermer cet onglet.</small></p>"
+    "</body></html>"
+).encode("utf-8")
+
+_HTML_OK_LOGOS = (
+    '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">'
+    f"<title>Sync Screen Time</title>{_STYLE}</head><body>"
+    "<h2>&#9989; Sync Samsung lanc&eacute;</h2>"
+    "<p>Les stats de temps d&apos;&eacute;cran sont en cours de r&eacute;cup&eacute;ration via ADB.<br>"
+    "La page Notion de cette semaine sera mise &agrave; jour dans quelques secondes.</p>"
+    "<p><small>Tu peux fermer cet onglet.</small></p>"
+    "</body></html>"
+).encode("utf-8")
+
+
+_ROUTES_GET = {
+    "/sync-health-data": (_HTML_OK_VIGUEUR, _run_vigueur_bot),
+    "/sync-screen-time": (_HTML_OK_LOGOS, _run_logos_bot),
+}
 
 
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        if self.path.rstrip("/") != "/sync-health-data":
+        route = self.path.rstrip("/")
+        if route not in _ROUTES_GET:
             self._send(404, b"Not found", "text/plain")
             return
 
@@ -107,14 +139,15 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(409, _HTML_BUSY, "text/html")
             return
 
-        self._send(200, _HTML_OK, "text/html")
+        html_ok, bot_fn = _ROUTES_GET[route]
+        self._send(200, html_ok, "text/html")
 
         def _background():
             try:
-                summary = _run_bot()
-                print(f"[webhook] sync complete: {summary}")
+                summary = bot_fn()
+                print(f"[webhook] {route} complete: {summary}")
             except Exception as exc:
-                print(f"[webhook] sync failed: {exc}")
+                print(f"[webhook] {route} failed: {exc}")
             finally:
                 _run_lock.release()
 
@@ -138,7 +171,7 @@ class _Handler(BaseHTTPRequestHandler):
 
         def _background():
             try:
-                summary = _run_bot()
+                summary = _run_vigueur_bot()
                 print(f"[webhook] sync complete: {summary}")
             except Exception as exc:
                 print(f"[webhook] sync failed: {exc}")
@@ -166,8 +199,9 @@ def serve(host: str = "0.0.0.0", port: int = 8090) -> None:
     server = HTTPServer((host, port), _Handler)
     secret_status = "activé" if os.getenv("WEBHOOK_SECRET") else "DÉSACTIVÉ (aucun WEBHOOK_SECRET dans .env)"
     print(f"Webhook server démarré sur http://{host}:{port}")
-    print(f"Endpoint : POST /sync-health-data")
-    print(f"Secret   : {secret_status}")
+    print(f"  GET  /sync-health-data  — Strava → Notion (vigueur)")
+    print(f"  GET  /sync-screen-time  — Samsung ADB → Notion (logos)")
+    print(f"  POST /sync-health-data  — secret: {secret_status}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

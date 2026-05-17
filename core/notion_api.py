@@ -79,6 +79,10 @@ class NotionClient:
     def update_page(self, page_id: str, properties: dict) -> dict:
         return self._request("PATCH", f"/pages/{page_id}", json={"properties": properties})
 
+    def patch_database(self, database_id: str, properties: dict) -> dict:
+        """Add or update schema properties on a database (creates columns if missing)."""
+        return self._request("PATCH", f"/databases/{database_id}", json={"properties": properties})
+
 
 def _week_start(for_date: date | None = None) -> date:
     target = for_date or datetime.now(timezone.utc).date()
@@ -131,6 +135,50 @@ def create_week_page(client: NotionClient, database_id: str, week_start: date) -
         "Date": {"date": {"start": week_start.isoformat()}},
     }
     return client.create_page(database_id, properties)
+
+
+def _build_screen_time_properties(metrics: dict) -> dict:
+    props: dict = {}
+    if metrics.get("screen_time_minutes") is not None:
+        props["Temps écran (min)"] = {"number": round(float(metrics["screen_time_minutes"]), 1)}
+    if metrics.get("top_apps_text") is not None:
+        props["Top apps"] = {
+            "rich_text": [{"text": {"content": str(metrics["top_apps_text"])[:2000]}}]
+        }
+    return props
+
+
+def upsert_screen_time(
+    metrics: dict,
+    database_id: str | None = None,
+    target_date: date | None = None,
+    client: NotionClient | None = None,
+) -> dict:
+    """Update the weekly Notion page with screen time metrics (same DB as vigueur)."""
+    active_client = client or NotionClient()
+    resolved_db_id = database_id or os.getenv("NOTION_DATABASE_ID")
+    if not resolved_db_id:
+        raise NotionAPIError("Missing NOTION_DATABASE_ID environment variable.")
+
+    # Ensure the DB schema has the required columns (no-op if they already exist)
+    active_client.patch_database(resolved_db_id, {
+        "Temps écran (min)": {"number": {"format": "number"}},
+        "Top apps": {"rich_text": {}},
+    })
+
+    week_start = _week_start(target_date)
+    page = find_week_page(active_client, resolved_db_id, week_start)
+
+    if page is None:
+        page = create_week_page(active_client, resolved_db_id, week_start)
+        print(f"Created Notion page for week starting {week_start.isoformat()}")
+    else:
+        print(f"Found existing Notion page for week starting {week_start.isoformat()}")
+
+    screen_props = _build_screen_time_properties(metrics)
+    updated = active_client.update_page(page["id"], screen_props)
+    print(f"Updated Notion page {page['id']} with {len(screen_props)} screen time metrics.")
+    return updated
 
 
 def upsert_vigueur(
