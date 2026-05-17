@@ -1,1 +1,6 @@
+env/
 .env
+tokens.json
+data/
+.vigueur_exec.log
+.vigueur_run.log
