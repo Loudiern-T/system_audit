@@ -16,7 +16,9 @@ import hmac
 import json
 import os
 import sys
+import time
 import threading
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -223,6 +225,35 @@ class _Handler(BaseHTTPRequestHandler):
         print(f"[webhook] {self.address_string()} — {fmt % args}")
 
 
+def _screen_time_scheduler() -> None:
+    """
+    Background thread: fetch screen time once per day.
+    Checks every hour — if last fetch was more than 20 h ago, runs immediately.
+    This way a suspended laptop catches up on startup instead of waiting until 23:30.
+    """
+    # Give the server 30 s to start before the first check
+    time.sleep(30)
+    while True:
+        try:
+            from core.screen_time_store import load_store
+            store = load_store()
+            last_fetched = store.get("last_fetched")
+            if last_fetched is None:
+                hours_since = 999.0
+            else:
+                last_dt = datetime.fromisoformat(last_fetched)
+                hours_since = (datetime.now() - last_dt).total_seconds() / 3600
+
+            if hours_since >= 20:
+                print(f"[scheduler] {hours_since:.1f}h depuis le dernier fetch — collecte en cours…")
+                _run_logos_fetch_only()
+                print("[scheduler] collecte terminée.")
+        except Exception as exc:
+            print(f"[scheduler] erreur : {exc}")
+
+        time.sleep(3600)  # re-vérifie dans 1 heure
+
+
 def serve(host: str = "0.0.0.0", port: int = 8090) -> None:
     server = HTTPServer((host, port), _Handler)
     secret_status = "activé" if os.getenv("WEBHOOK_SECRET") else "DÉSACTIVÉ (aucun WEBHOOK_SECRET dans .env)"
@@ -231,6 +262,8 @@ def serve(host: str = "0.0.0.0", port: int = 8090) -> None:
     print(f"  GET  /sync-screen-time   — Samsung ADB → store → Notion (logos)")
     print(f"  GET  /fetch-screen-time  — Samsung ADB → store only (cron quotidien)")
     print(f"  POST /sync-health-data   — secret: {secret_status}")
+    threading.Thread(target=_screen_time_scheduler, daemon=True, name="screen-time-scheduler").start()
+    print("  Scheduler : collecte auto toutes les ~20h (rattrapage au démarrage si manqué)")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
