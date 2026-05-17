@@ -8,7 +8,7 @@ Lancer :
 Configurer le bouton Notion (plan gratuit) :
     1. Base Notion → Properties → + → Button → nommer "Sync health data"
     2. Automation → "When button clicked" → "Ouvrir une page, un formulaire ou une URL"
-       URL : http://localhost:8080/sync-health-data
+       URL : http://localhost:8090/sync-health-data
     3. Le navigateur s'ouvre, affiche la confirmation, et le bot tourne en arrière-plan.
 
 POST /sync-health-data avec header X-Webhook-Secret reste disponible
@@ -162,7 +162,7 @@ class _Handler(BaseHTTPRequestHandler):
         print(f"[webhook] {self.address_string()} — {fmt % args}")
 
 
-def serve(host: str = "0.0.0.0", port: int = 8080) -> None:
+def serve(host: str = "0.0.0.0", port: int = 8090) -> None:
     server = HTTPServer((host, port), _Handler)
     secret_status = "activé" if os.getenv("WEBHOOK_SECRET") else "DÉSACTIVÉ (aucun WEBHOOK_SECRET dans .env)"
     print(f"Webhook server démarré sur http://{host}:{port}")
@@ -179,7 +179,7 @@ def serve(host: str = "0.0.0.0", port: int = 8080) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Webhook server pour le bouton Notion.")
     parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--port", type=int, default=8090)
     args = parser.parse_args()
     serve(host=args.host, port=args.port)
     return 0
