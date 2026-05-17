@@ -102,14 +102,21 @@ def run(
 
 	notion_page = None
 	if push_to_notion and latest_load:
+		from datetime import date, timedelta
+		today = datetime.now(timezone.utc).date()
+		week_start = today - timedelta(days=today.weekday())
+		week_rows = [
+			row for row in load_history
+			if row["date"] >= week_start.isoformat()
+		]
 		notion_metrics = {
 			"ctl": latest_load["ctl"],
 			"atl": latest_load["atl"],
 			"tsb": latest_load["tsb"],
-			"tss": sum(row["tss"] for row in load_history),
+			"tss": round(sum(row["tss"] for row in week_rows), 2),
 			"vo2max": vo2max_summary.get("estimated_vo2max"),
-			"distance_km": sum(row["distance_km"] for row in load_history),
-			"moving_time_minutes": round(sum(row["moving_time_seconds"] for row in load_history) / 60, 1),
+			"distance_km": round(sum(row["distance_km"] for row in week_rows), 3),
+			"moving_time_minutes": round(sum(row["moving_time_seconds"] for row in week_rows) / 60, 1),
 		}
 		try:
 			notion_page = upsert_vigueur(notion_metrics)
