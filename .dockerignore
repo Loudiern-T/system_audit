@@ -1,0 +1,9 @@
+env/
+.git/
+__pycache__/
+**/__pycache__/
+*.pyc
+.env
+tokens.json
+data/
+*.log

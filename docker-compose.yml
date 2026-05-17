@@ -1,0 +1,12 @@
+services:
+  system-audit:
+    build: .
+    container_name: system-audit
+    restart: always
+    ports:
+      - "8090:8090"
+    env_file:
+      - .env
+    volumes:
+      - ./tokens.json:/app/tokens.json
+      - ./data:/app/data

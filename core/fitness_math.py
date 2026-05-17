@@ -271,6 +271,23 @@ def save_fitness_history(history: list[dict], output_path: Path | None = None) -
     return destination
 
 
+def load_last_fitness_state(history_path: Path | None = None) -> tuple[float, float]:
+    """Return (ctl, atl) from the last row of fitness_history.csv, or (0, 0) if unavailable."""
+    path = history_path or ROOT_DIR / "data" / "fitness_history.csv"
+    if not path.exists():
+        return 0.0, 0.0
+    last_ctl, last_atl = 0.0, 0.0
+    try:
+        with path.open(encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                if row.get("ctl") and row.get("atl"):
+                    last_ctl = float(row["ctl"])
+                    last_atl = float(row["atl"])
+    except (ValueError, KeyError):
+        return 0.0, 0.0
+    return last_ctl, last_atl
+
+
 def save_summary(summary: dict, output_path: Path | None = None) -> Path:
     destination = output_path or ROOT_DIR / "data" / "vigueur_summary.json"
     destination.parent.mkdir(parents=True, exist_ok=True)

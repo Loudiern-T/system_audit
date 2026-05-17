@@ -17,6 +17,7 @@ from core.fitness_math import (
 	compute_daily_load,
 	enrich_activities_with_tss,
 	estimate_vo2max,
+	load_last_fitness_state,
 	save_activities_csv,
 	save_fitness_history,
 	save_summary,
@@ -25,7 +26,7 @@ from core.notion_api import upsert_vigueur
 
 
 def run(
-	days: int = 7,
+	days: int = 90,
 	per_page: int = 100,
 	output_path: Path | None = None,
 	parsed_output_path: Path | None = None,
@@ -51,7 +52,12 @@ def run(
 		athlete_profile=athlete_profile,
 	)
 	parsed_output = save_activities_csv(enriched_activities, output_path=parsed_output_path)
-	load_history = compute_daily_load(enriched_activities)
+	initial_ctl, initial_atl = load_last_fitness_state(history_output_path)
+	load_history = compute_daily_load(
+		enriched_activities,
+		initial_ctl=initial_ctl,
+		initial_atl=initial_atl,
+	)
 	history_output = save_fitness_history(load_history, output_path=history_output_path)
 	vo2max_summary = estimate_vo2max(
 		enriched_activities,
@@ -126,7 +132,7 @@ def run(
 
 def main() -> int:
 	parser = argparse.ArgumentParser(description="Fetch recent Strava activities and save a raw backup.")
-	parser.add_argument("--days", type=int, default=7, help="Number of days of Strava activities to fetch.")
+	parser.add_argument("--days", type=int, default=90, help="Number of days of Strava activities to fetch (90+ recommandé pour un CTL/ATL fiable).")
 	parser.add_argument("--per-page", type=int, default=100, help="Number of activities requested per Strava API page.")
 	parser.add_argument(
 		"--output",
