@@ -63,14 +63,31 @@ def _run_vigueur_bot() -> str:
 
 
 def _run_logos_bot() -> str:
+    """Fetch + store + push to Notion."""
     from bots.logos_bot import run as logos_run
-    result = logos_run()
+    result = logos_run(push_to_notion=True)
     summary = result.get("summary", {})
     return json.dumps(
         {
             "status": "ok",
             "total_screen_time_minutes": summary.get("total_screen_time_minutes"),
+            "new_sessions_added": summary.get("new_sessions_added"),
             "top_apps": [a["name"] for a in summary.get("top_apps", [])],
+        },
+        ensure_ascii=True,
+    )
+
+
+def _run_logos_fetch_only() -> str:
+    """Fetch + store only, no Notion push (used by daily cron)."""
+    from bots.logos_bot import run as logos_run
+    result = logos_run(push_to_notion=False)
+    summary = result.get("summary", {})
+    return json.dumps(
+        {
+            "status": "ok",
+            "total_screen_time_minutes": summary.get("total_screen_time_minutes"),
+            "new_sessions_added": summary.get("new_sessions_added"),
         },
         ensure_ascii=True,
     )
@@ -122,9 +139,20 @@ _HTML_OK_LOGOS = (
 ).encode("utf-8")
 
 
+_HTML_OK_FETCH = (
+    '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">'
+    f"<title>Fetch Screen Time</title>{_STYLE}</head><body>"
+    "<h2>&#128190; Collecte lanc&eacute;e</h2>"
+    "<p>Les sessions du jour sont en cours d&apos;enregistrement.<br>"
+    "Aucune mise &agrave; jour Notion — utilisez le bouton de sync pour cela.</p>"
+    "<p><small>Tu peux fermer cet onglet.</small></p>"
+    "</body></html>"
+).encode("utf-8")
+
 _ROUTES_GET = {
     "/sync-health-data": (_HTML_OK_VIGUEUR, _run_vigueur_bot),
     "/sync-screen-time": (_HTML_OK_LOGOS, _run_logos_bot),
+    "/fetch-screen-time": (_HTML_OK_FETCH, _run_logos_fetch_only),
 }
 
 
@@ -199,9 +227,10 @@ def serve(host: str = "0.0.0.0", port: int = 8090) -> None:
     server = HTTPServer((host, port), _Handler)
     secret_status = "activé" if os.getenv("WEBHOOK_SECRET") else "DÉSACTIVÉ (aucun WEBHOOK_SECRET dans .env)"
     print(f"Webhook server démarré sur http://{host}:{port}")
-    print(f"  GET  /sync-health-data  — Strava → Notion (vigueur)")
-    print(f"  GET  /sync-screen-time  — Samsung ADB → Notion (logos)")
-    print(f"  POST /sync-health-data  — secret: {secret_status}")
+    print(f"  GET  /sync-health-data   — Strava → Notion (vigueur)")
+    print(f"  GET  /sync-screen-time   — Samsung ADB → store → Notion (logos)")
+    print(f"  GET  /fetch-screen-time  — Samsung ADB → store only (cron quotidien)")
+    print(f"  POST /sync-health-data   — secret: {secret_status}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

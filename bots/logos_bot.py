@@ -18,13 +18,21 @@ def run(
     top_n: int = 5,
     push_to_notion: bool = True,
 ) -> dict:
+    """
+    Fetch Samsung screen time via ADB, merge into the persistent store,
+    and (unless push_to_notion=False) update the weekly Notion page.
+    """
     summary = get_screen_time_summary(host=host, top_n=top_n)
     total = summary["total_screen_time_minutes"]
     top_apps = summary["top_apps"]
+    added = summary["new_sessions_added"]
 
-    print(f"Temps d'écran hebdomadaire : {total} min ({round(total / 60, 1)} h)")
+    print(
+        f"Temps d'écran semaine : {total} min ({round(total / 60, 1)} h) "
+        f"— {added} nouvelles sessions ajoutées au store."
+    )
     for app in top_apps:
-        print(f"  {app['name']:30s} {app['foreground_minutes']} min")
+        print(f"  {app['name']:<30} {app['foreground_minutes']} min")
 
     notion_page = None
     if push_to_notion:
@@ -47,7 +55,7 @@ def run(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Récupère les stats Samsung via ADB WiFi et pousse vers Notion."
+        description="Récupère les stats Samsung via ADB WiFi, stocke, et pousse vers Notion."
     )
     parser.add_argument(
         "--host",
@@ -55,9 +63,19 @@ def main() -> int:
         help="IP du Samsung (ex: 192.168.1.42). Remplace SAMSUNG_ADB_HOST dans .env.",
     )
     parser.add_argument("--top-n", type=int, default=5, help="Nombre d'apps à lister.")
-    parser.add_argument("--no-notion", action="store_true", help="Ne pas pousser vers Notion.")
+    parser.add_argument(
+        "--fetch-only",
+        action="store_true",
+        help="Récupère et stocke les sessions sans pousser vers Notion.",
+    )
+    parser.add_argument(
+        "--no-notion",
+        action="store_true",
+        help="Alias de --fetch-only.",
+    )
     args = parser.parse_args()
-    run(host=args.host, top_n=args.top_n, push_to_notion=not args.no_notion)
+    push = not (args.fetch_only or args.no_notion)
+    run(host=args.host, top_n=args.top_n, push_to_notion=push)
     return 0
 
 

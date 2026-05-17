@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 try:
@@ -63,10 +63,9 @@ KNOWN_APPS: dict[str, str] = {
     "com.google.android.apps.docs.editors.docs": "Google Docs",
     "com.google.android.apps.docs.editors.sheets": "Google Sheets",
     "com.google.android.apps.docs": "Google Drive",
-    "com.google.android.youtube": "YouTube",
 }
 
-# Package prefixes that are internal system services (skipped in output)
+# Package prefixes that are internal system services (not counted as screen time)
 _SYSTEM_PREFIXES = (
     "android",
     "com.android.",
@@ -87,8 +86,11 @@ _SYSTEM_PREFIXES = (
     "com.samsung.android.server",
     "com.samsung.android.incallui",
     "com.samsung.android.dialer",
-    "com.sec.android.app.launcher",  # Samsung home screen (not counted as screen time)
+    "com.sec.android.app.launcher",  # Samsung home screen launcher
 )
+
+# Minimum session duration to record (avoids noise from accidental taps)
+_MIN_SESSION_SECONDS = 5.0
 
 
 def _is_system_package(package: str) -> bool:
@@ -135,26 +137,22 @@ class AdbClient:
             raise RuntimeError(f"ADB shell a échoué : {result.stderr.strip()}")
         return result.stdout
 
-    def get_weekly_usage(self) -> list[dict]:
-        """Return per-app foreground usage for the current week (Mon–now)."""
-        now = datetime.now()  # local time, matches dumpsys timestamps
-        week_start = (now - timedelta(days=now.weekday())).replace(
-            hour=0, minute=0, second=0, microsecond=0
-        )
-        raw = self.shell("dumpsys usagestats")
-        apps = _parse_events_weekly(raw, week_start, now)
-        return sorted(apps, key=lambda x: x["foreground_minutes"], reverse=True)
 
+def _parse_events_to_sessions(raw: str, since: datetime) -> list[dict]:
+    """
+    Parse ACTIVITY_RESUMED/PAUSED events from dumpsys usagestats output.
 
-def _parse_events_weekly(raw: str, week_start: datetime, now: datetime) -> list[dict]:
+    Returns a list of completed sessions:
+        {package, name, start (ISO str), end (ISO str), duration_seconds}
+
+    Deduplication anchor: (package, start) is unique per app session.
+    SCREEN_NON_INTERACTIVE closes all open sessions at screen-off time.
+    Sessions shorter than _MIN_SESSION_SECONDS are discarded (tap noise).
     """
-    Compute per-app foreground time from ACTIVITY_RESUMED/PAUSED events.
-    Only counts sessions that overlap with [week_start, now].
-    Screen going off (SCREEN_NON_INTERACTIVE) ends all running sessions.
-    """
-    totals: dict[str, float] = {}
-    active: dict[str, datetime] = {}  # package -> session start
+    sessions: list[dict] = []
+    active: dict[str, datetime] = {}  # package -> resumed_at
     screen_on = True
+    now = datetime.now()
 
     for line in raw.splitlines():
         m = _EVENT_RE.search(line)
@@ -165,18 +163,13 @@ def _parse_events_weekly(raw: str, week_start: datetime, now: datetime) -> list[
         except ValueError:
             continue
 
-        if ts < week_start:
-            continue
-
         event_type = m.group("type")
         pkg = m.group("pkg")
 
         if event_type == "SCREEN_NON_INTERACTIVE":
             screen_on = False
             for p, start in list(active.items()):
-                elapsed = (min(ts, now) - max(start, week_start)).total_seconds()
-                if elapsed > 0:
-                    totals[p] = totals.get(p, 0.0) + elapsed
+                _maybe_add(sessions, p, start, min(ts, now), since)
             active.clear()
 
         elif event_type == "SCREEN_INTERACTIVE":
@@ -189,25 +182,35 @@ def _parse_events_weekly(raw: str, week_start: datetime, now: datetime) -> list[
         elif event_type in ("ACTIVITY_PAUSED", "ACTIVITY_STOPPED"):
             if pkg in active:
                 start = active.pop(pkg)
-                elapsed = (min(ts, now) - max(start, week_start)).total_seconds()
-                if elapsed > 0:
-                    totals[pkg] = totals.get(pkg, 0.0) + elapsed
+                _maybe_add(sessions, pkg, start, min(ts, now), since)
 
-    # Close any sessions still open at the time of the dump
+    # Close sessions still open when the dump was taken (app in foreground right now)
     for pkg, start in active.items():
-        elapsed = (now - max(start, week_start)).total_seconds()
-        if elapsed > 0:
-            totals[pkg] = totals.get(pkg, 0.0) + elapsed
+        _maybe_add(sessions, pkg, start, now, since)
 
-    return [
-        {
-            "package": pkg,
-            "name": _resolve_app_name(pkg),
-            "foreground_minutes": round(secs / 60, 1),
-        }
-        for pkg, secs in totals.items()
-        if secs >= 60
-    ]
+    return sessions
+
+
+def _maybe_add(
+    sessions: list[dict],
+    pkg: str,
+    start: datetime,
+    end: datetime,
+    since: datetime,
+) -> None:
+    """Add a session to the list if it passes the start and duration filters."""
+    if start < since:
+        start = since  # clip to week boundary instead of discarding
+    dur = (end - start).total_seconds()
+    if dur < _MIN_SESSION_SECONDS:
+        return
+    sessions.append({
+        "package": pkg,
+        "name": _resolve_app_name(pkg),
+        "start": start.strftime("%Y-%m-%dT%H:%M:%S"),
+        "end": end.strftime("%Y-%m-%dT%H:%M:%S"),
+        "duration_seconds": round(dur, 1),
+    })
 
 
 def get_screen_time_summary(
@@ -215,14 +218,46 @@ def get_screen_time_summary(
     top_n: int = 5,
     min_minutes: float = 1.0,
 ) -> dict:
-    """Connect to Samsung via ADB WiFi and return weekly screen time summary."""
+    """
+    Fetch events from Samsung, merge into the persistent store,
+    and return the aggregated weekly summary.
+    """
+    from core.screen_time_store import (
+        aggregate_week,
+        load_store,
+        merge_sessions,
+        purge_old_sessions,
+        save_store,
+        week_start_dt,
+    )
+
+    now = datetime.now()
+    ws = week_start_dt()
+
     client = AdbClient(host=host)
     client.connect()
-    usage = client.get_weekly_usage()
-    usage = [app for app in usage if app["foreground_minutes"] >= min_minutes]
-    total_minutes = round(sum(app["foreground_minutes"] for app in usage), 1)
+    raw = client.shell("dumpsys usagestats")
+    new_sessions = _parse_events_to_sessions(raw, ws)
+
+    store = load_store()
+    merged, added = merge_sessions(store["sessions"], new_sessions)
+    store["sessions"] = purge_old_sessions(merged)
+    store["last_fetched"] = now.strftime("%Y-%m-%dT%H:%M:%S")
+    save_store(store)
+
+    print(
+        f"ADB: {len(new_sessions)} sessions parsées, "
+        f"{added} nouvelles ajoutées, "
+        f"{len(store['sessions'])} total en base."
+    )
+
+    weekly = aggregate_week(store["sessions"], ws)
+    weekly = [a for a in weekly if a["foreground_minutes"] >= min_minutes]
+    total_minutes = round(sum(a["foreground_minutes"] for a in weekly), 1)
+
     return {
         "total_screen_time_minutes": total_minutes,
-        "top_apps": usage[:top_n],
-        "all_apps": usage,
+        "top_apps": weekly[:top_n],
+        "all_apps": weekly,
+        "new_sessions_added": added,
     }
