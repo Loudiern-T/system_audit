@@ -46,26 +46,27 @@ La veille est entièrement automatisée via Make.com, sans code Python dans ce d
 
 L'objectif est de créer un outil d'agrégation patrimoniale gratuit, sécurisé et local.
 
-#### Décision d'architecture (arrêtée le 2026-05-19)
+#### Décision d'architecture finale (arrêtée le 2026-05-19)
 
-| Source | Mode | Raison |
-|---|---|---|
-| CMB (comptes courants) | ✅ API GoCardless (automatique) | PSD2 natif, supporté |
-| Fortuneo (PEA) | ✅ API GoCardless (automatique) | PSD2 natif, supporté |
-| Revolut (comptes + pockets) | 📋 CSV manuel | API PSD2 réservée aux TPP licenciés (eIDAS) |
-| Linxea (AV Suravenir 2) | ✍️ Saisie manuelle | Courtier sans API, PDF uniquement |
+API directe Arkéa écartée : le portail exige un TPP identifier (agrément ACPR), réservé aux sociétés financières régulées — hors de portée pour un usage personnel.
+GoCardless Bank Account Data écarté : fermé aux nouveaux comptes depuis juillet 2025.
 
-La Sankey mensuelle est la cible principale — Revolut et Linxea sont mis à jour manuellement lors de la collecte hebdomadaire.
+**Architecture retenue : parseurs CSV locaux, 100% sans friction.**
 
-#### Tâches
+| Source | Mode | Format | Déclencheur |
+|---|---|---|---|
+| CMB (comptes courants) | 📋 Export manuel → `data/inbox/cmb/` | `.csv` | Hebdomadaire |
+| Fortuneo (PEA) | 📋 Export manuel → `data/inbox/fortuneo/` | `.csv` | Hebdomadaire |
+| Revolut (comptes + pockets) | 📋 Export manuel → `data/inbox/revolut/` | `.csv` | Hebdomadaire |
+| Linxea (AV Suravenir 2) | ✍️ `data/inbox/linxea_valuation.yaml` | YAML | Manuel |
 
-* **3.1 `finance_collector.py`**
-  * **CMB + Fortuneo** (même groupe Arkéa) : portail Arkéa PSD2 (developer.arkea.com) — sandbox gratuit immédiat, production sur demande d'accès personnel. GoCardless Bank Account Data écarté (fermé aux nouveaux comptes depuis juillet 2025). Plan B : parseurs CSV/OFX si l'accès prod Arkéa est refusé.
-  * Parser CSV Revolut : lecture des exports déposés dans `data/inbox/revolut/`.
-  * Saisie manuelle Linxea : fichier YAML `data/inbox/linxea_valuation.yaml` mis à jour à la main (valeur AV + date).
-* **3.2 Catégorisation :** Logique de tagging des transactions (Revenus, Fixes, Variables, Épargne) via un dictionnaire de règles dans `data/categories.yaml`.
-* **3.3 `finance_viz.py` :** Diagramme de Sankey mensuel (plotly) — flux *Revenus → Budget (CMB/Revolut) → Dépenses & Épargne (PEA, AV, Pockets)*. Export HTML dans `data/inbox/`.
-* **3.4 Injection Notion :** Net Worth total + répartition (Liquidités / Actions / Fonds Euros) dans l'Audit Hebdomadaire. Sankey intégré via lien fichier local ou image uploadée.
+#### Tâches (implémentation pas à pas)
+
+* **3.1 ✅ Structure `data/inbox/`** — dossiers sources + fichiers d'exemple.
+* **3.2 ⏳ `core/finance_collector.py`** — parseurs CSV CMB, Fortuneo, Revolut + lecteur YAML Linxea. Un parseur à la fois, validé avec un vrai export avant le suivant.
+* **3.3 `data/categories.yaml`** — règles de catégorisation des transactions (Revenus / Fixes / Variables / Épargne).
+* **3.4 `core/finance_viz.py`** — Sankey mensuel plotly : *Revenus → Budget → Dépenses & Épargne*. Export HTML local.
+* **3.5 Injection Notion** — Net Worth + répartition (Liquidités / Actions / Fonds Euros) dans l'Audit Hebdomadaire.
 
 ---
 
