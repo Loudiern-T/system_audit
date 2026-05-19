@@ -117,10 +117,17 @@ class AdbClient:
         self.target = f"{self.host}:{self.port}"
 
     def connect(self) -> None:
-        result = subprocess.run(
-            ["adb", "connect", self.target],
-            capture_output=True, text=True, timeout=15,
-        )
+        try:
+            result = subprocess.run(
+                ["adb", "connect", self.target],
+                capture_output=True, text=True, timeout=8,
+            )
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(
+                f"ADB connect vers {self.target} a expiré (8s) — "
+                "vérifier que le Samsung est sur le même réseau WiFi et que "
+                "le débogage WiFi ADB est activé (Paramètres → Options développeur)."
+            )
         output = (result.stdout + result.stderr).lower()
         if "connected" not in output and "already" not in output:
             raise RuntimeError(
@@ -235,21 +242,33 @@ def get_screen_time_summary(
     ws = week_start_dt()
 
     client = AdbClient(host=host)
-    client.connect()
-    raw = client.shell("dumpsys usagestats")
-    new_sessions = _parse_events_to_sessions(raw, ws)
+    adb_error: str | None = None
+    new_sessions: list[dict] = []
+    try:
+        client.connect()
+        raw = client.shell("dumpsys usagestats")
+        new_sessions = _parse_events_to_sessions(raw, ws)
+    except RuntimeError as exc:
+        adb_error = str(exc)
+        print(f"[ADB] connexion échouée : {adb_error}")
 
     store = load_store()
-    merged, added = merge_sessions(store["sessions"], new_sessions)
-    store["sessions"] = purge_old_sessions(merged)
-    store["last_fetched"] = now.strftime("%Y-%m-%dT%H:%M:%S")
-    save_store(store)
-
-    print(
-        f"ADB: {len(new_sessions)} sessions parsées, "
-        f"{added} nouvelles ajoutées, "
-        f"{len(store['sessions'])} total en base."
-    )
+    if adb_error is None:
+        merged, added = merge_sessions(store["sessions"], new_sessions)
+        store["sessions"] = purge_old_sessions(merged)
+        store["last_fetched"] = now.strftime("%Y-%m-%dT%H:%M:%S")
+        save_store(store)
+        print(
+            f"ADB: {len(new_sessions)} sessions parsées, "
+            f"{added} nouvelles ajoutées, "
+            f"{len(store['sessions'])} total en base."
+        )
+    else:
+        added = 0
+        print(
+            f"ADB: collecte ignorée (erreur réseau) — "
+            f"{len(store['sessions'])} sessions en cache utilisées."
+        )
 
     weekly = aggregate_week(store["sessions"], ws)
     weekly = [a for a in weekly if a["foreground_minutes"] >= min_minutes]
@@ -260,4 +279,5 @@ def get_screen_time_summary(
         "top_apps": weekly[:top_n],
         "all_apps": weekly,
         "new_sessions_added": added,
+        "adb_error": adb_error,
     }

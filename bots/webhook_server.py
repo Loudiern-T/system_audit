@@ -85,11 +85,13 @@ def _run_logos_fetch_only() -> str:
     from bots.logos_bot import run as logos_run
     result = logos_run(push_to_notion=False)
     summary = result.get("summary", {})
+    adb_error = summary.get("adb_error")
     return json.dumps(
         {
-            "status": "ok",
+            "status": "ok" if adb_error is None else "adb_error",
             "total_screen_time_minutes": summary.get("total_screen_time_minutes"),
             "new_sessions_added": summary.get("new_sessions_added"),
+            "adb_error": adb_error,
         },
         ensure_ascii=True,
     )
@@ -230,10 +232,13 @@ def _screen_time_scheduler() -> None:
     Background thread: fetch screen time once per day.
     Checks every hour — if last fetch was more than 20 h ago, runs immediately.
     This way a suspended laptop catches up on startup instead of waiting until 23:30.
+    On ADB failure, backs off 4 h before the next attempt to avoid hammering an
+    unreachable phone.
     """
     # Give the server 30 s to start before the first check
     time.sleep(30)
     while True:
+        sleep_seconds = 3600  # default: re-check in 1 h
         try:
             from core.screen_time_store import load_store
             store = load_store()
@@ -246,12 +251,18 @@ def _screen_time_scheduler() -> None:
 
             if hours_since >= 20:
                 print(f"[scheduler] {hours_since:.1f}h depuis le dernier fetch — collecte en cours…")
-                _run_logos_fetch_only()
-                print("[scheduler] collecte terminée.")
+                result = json.loads(_run_logos_fetch_only())
+                if result.get("status") == "ok":
+                    print("[scheduler] collecte terminée.")
+                else:
+                    # ADB failed — back off 4 h to avoid hammering an unreachable device
+                    print(f"[scheduler] collecte échouée (ADB) — prochain essai dans 4 h. Erreur : {result.get('adb_error')}")
+                    sleep_seconds = 4 * 3600
         except Exception as exc:
             print(f"[scheduler] erreur : {exc}")
+            sleep_seconds = 4 * 3600  # back off on unexpected errors too
 
-        time.sleep(3600)  # re-vérifie dans 1 heure
+        time.sleep(sleep_seconds)
 
 
 def serve(host: str = "0.0.0.0", port: int = 8090) -> None:
