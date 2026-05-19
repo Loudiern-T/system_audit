@@ -60,7 +60,7 @@ La Sankey mensuelle est la cible principale — Revolut et Linxea sont mis à jo
 #### Tâches
 
 * **3.1 `finance_collector.py`**
-  * Connecteur GoCardless (Nordigen) pour CMB + Fortuneo : authentification OAuth2, endpoint `/transactions`, stockage JSON dans `data/inbox/`.
+  * **CMB + Fortuneo** (même groupe Arkéa) : portail Arkéa PSD2 (developer.arkea.com) — sandbox gratuit immédiat, production sur demande d'accès personnel. GoCardless Bank Account Data écarté (fermé aux nouveaux comptes depuis juillet 2025). Plan B : parseurs CSV/OFX si l'accès prod Arkéa est refusé.
   * Parser CSV Revolut : lecture des exports déposés dans `data/inbox/revolut/`.
   * Saisie manuelle Linxea : fichier YAML `data/inbox/linxea_valuation.yaml` mis à jour à la main (valeur AV + date).
 * **3.2 Catégorisation :** Logique de tagging des transactions (Revenus, Fixes, Variables, Épargne) via un dictionnaire de règles dans `data/categories.yaml`.
