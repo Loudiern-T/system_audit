@@ -49,16 +49,16 @@ _run_lock = threading.Lock()
 def _run_vigueur_bot() -> str:
     from bots.vigueur_bot import run as vigueur_run
     result = vigueur_run()
-    latest = result.get("load_history", [{}])[-1] if result.get("load_history") else {}
-    vo2max = (result.get("vo2max") or {}).get("estimated_vo2max")
+    metrics = result.get("metrics", {})
     return json.dumps(
         {
             "status": "ok",
-            "activities": len(result.get("activities", [])),
-            "ctl": latest.get("ctl"),
-            "atl": latest.get("atl"),
-            "tsb": latest.get("tsb"),
-            "vo2max": vo2max,
+            "source_date": metrics.get("source_date"),
+            "ctl": metrics.get("ctl"),
+            "atl": metrics.get("atl"),
+            "tsb": metrics.get("tsb"),
+            "ctl_delta": metrics.get("ctl_delta"),
+            "vo2max": metrics.get("vo2max"),
         },
         ensure_ascii=True,
     )
@@ -123,8 +123,8 @@ _HTML_BUSY = (
 _HTML_OK_VIGUEUR = (
     '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">'
     f"<title>Sync Health Data</title>{_STYLE}</head><body>"
-    "<h2>&#9989; Sync Strava lanc&eacute;</h2>"
-    "<p>Les donn&eacute;es Strava sont en cours de r&eacute;cup&eacute;ration.<br>"
+    "<h2>&#9989; Sync Intervals.icu lanc&eacute;</h2>"
+    "<p>Les donn&eacute;es Intervals.icu sont en cours de r&eacute;cup&eacute;ration.<br>"
     "La page Notion de cette semaine sera mise &agrave; jour dans quelques secondes.</p>"
     "<p><small>Tu peux fermer cet onglet.</small></p>"
     "</body></html>"
@@ -258,7 +258,7 @@ def serve(host: str = "0.0.0.0", port: int = 8090) -> None:
     server = HTTPServer((host, port), _Handler)
     secret_status = "activé" if os.getenv("WEBHOOK_SECRET") else "DÉSACTIVÉ (aucun WEBHOOK_SECRET dans .env)"
     print(f"Webhook server démarré sur http://{host}:{port}")
-    print(f"  GET  /sync-health-data   — Strava → Notion (vigueur)")
+    print(f"  GET  /sync-health-data   — Intervals.icu → Notion (vigueur)")
     print(f"  GET  /sync-screen-time   — Samsung ADB → store → Notion (logos)")
     print(f"  GET  /fetch-screen-time  — Samsung ADB → store only (cron quotidien)")
     print(f"  POST /sync-health-data   — secret: {secret_status}")

@@ -99,6 +99,7 @@ def _build_vigueur_properties(metrics: dict) -> dict:
         "ctl": "CTL",
         "atl": "ATL",
         "tsb": "TSB",
+        "ctl_delta": "CTL Δ S-1",
         "tss": "TSS",
         "vo2max": "VO2max",
         "distance_km": "Distance (km)",
@@ -191,6 +192,16 @@ def upsert_vigueur(
     resolved_db_id = database_id or os.getenv("NOTION_DATABASE_ID")
     if not resolved_db_id:
         raise NotionAPIError("Missing NOTION_DATABASE_ID environment variable.")
+
+    # Ensure all vigueur columns exist in the DB schema (no-op if already present)
+    active_client.patch_database(resolved_db_id, {
+        "CTL":           {"number": {"format": "number"}},
+        "ATL":           {"number": {"format": "number"}},
+        "TSB":           {"number": {"format": "number"}},
+        "CTL Δ S-1":     {"number": {"format": "number"}},
+        "VO2max":        {"number": {"format": "number"}},
+    })
+
     week_start = _week_start(target_date)
     page = find_week_page(active_client, resolved_db_id, week_start)
 

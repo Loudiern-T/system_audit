@@ -8,6 +8,5 @@ services:
     env_file:
       - .env
     volumes:
-      - ./tokens.json:/app/tokens.json
       - ./data:/app/data
       - ${HOME}/.android:/root/.android:ro

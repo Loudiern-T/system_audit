@@ -2,5 +2,7 @@ env/
 .env
 tokens.json
 data/
+archives/
 .vigueur_exec.log
 .vigueur_run.log
+__pycache__/

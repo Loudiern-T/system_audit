@@ -1,86 +1,78 @@
-# ROADMAP : AGENT SYSTEM_AUDIT (MVP)
+# ROADMAP V2 : AGENT SYSTEM_AUDIT (MVP + EXTENSIONS)
 
-**Projet :** Migration locale du système d'habit-tracking (Strava + Notion + Calculs de Vigueur).
-**Objectif :** Remplacer Make.com par une architecture Python modulaire pour automatiser le suivi de la vigueur, de la connaissance et de la structure du système.
+**Projet :** Suivi systémique de la santé (Suunto via Intervals.icu), de la connaissance (Veille IA) et du patrimoine (Finance locale).
+
+**Objectif :** Centraliser et automatiser l'alimentation d'un dashboard Notion de pilotage de vie, en remplaçant les calculs physiologiques manuels par des données physiologiques fiables et pré-calculées, et en intégrant un agrégateur financier 100% local (alternative à Finary).
+
+**ÉTAT D'AVANCEMENT GLOBAL :**
+
+* ✅ **Terminé :** Architecture de base, authentification, intégration Notion, Stasie (Santé numérique).
+* ✅ **Terminé :** Phase 1 — Refonte collecteur santé (`intervals_client.py`, nouveau `vigueur_bot.py`, archivage Strava).
+* ⏳ **À faire :** Logos (Veille IA) et Création du Module Finance.
 
 ---
 
-## CONTEXTE TECHNIQUE
+## CONTEXTE TECHNIQUE ACTUALISÉ
 
-* **Source de données :** API Strava (JSON).
-* **Destination :** Base de données Notion (Propriétés de l'Audit Hebdomadaire).
-* **Algorithme :** Modèle de Coggan pour la charge d'entraînement (CTL, ATL, TSB).
+* **Sources de données Santé :** API Intervals.icu (Synchronisée en arrière-plan avec la montre Suunto).
+* **Sources de données Finance :** API Open Banking gratuite (ex: GoCardless/Nordigen API) ou connecteurs de parsing CSV locaux pour les banques.
+* **Génération Graphique :** Bibliothèque Python `plotly` ou `matplotlib` (pour les diagrammes Sankey).
+* **Destination :** Base de données Notion (Propriétés de l'Audit Hebdomadaire) + Fichiers HTML/Images locaux pour les graphes financiers complexes.
 
 ---
 
 ## DÉCOUPAGE LOGIQUE (PHASES)
 
-### PHASE 0 : FONDATIONS ET AUTHENTIFICATION
+### ✅ PHASE 1 : REFONTE DU COLLECTEUR SANTÉ (PASSERELLE INTERVALS.ICU)
 
-L'objectif est d'établir la communication sécurisée entre le script local et les API tierces.
+L'objectif est de s'appuyer sur l'agrégateur Intervals.icu pour récupérer directement les métriques physiologiques calculées (Firstbeat/Suunto) sans la complexité d'une validation de partenariat chez Suunto.
 
-* **0.1 Initialisation :** Création de l'arborescence et du fichier `.env` pour les secrets (Notion API Key, Strava Client ID/Secret).
-* **0.2 Strava OAuth2 :** Développement du module `auth_manager.py` pour gérer le flux d'autorisation initial, le stockage des tokens dans un fichier JSON local, et la fonction de rafraîchissement automatique (`refresh_token`).
+* **1.1 Implémentation du Client Santé :** Création de `intervals_client.py`. Utilisation de l'authentification HTTP Basic avec les identifiants définis (`ATHLETE_ID` et `API_KEY`). Récupération du endpoint `/wellness` ou `/events` pour extraire : **CTL** (Fitness), **ATL** (Fatigue), **TSB** (Form) et **VO2max**.
+* **1.2 Nettoyage du code hérité :** Suppression ou archivage définitif de `fitness_math.py` et désactivation de la logique d'authentification OAuth2 liée à Strava.
+* **1.3 Mise à jour du Mapping Notion :** Adapter `notion_api.py` pour injecter directement les quatre métriques clés prêtes à l'emploi dans le bloc "Pentagone Vigueur" de l'Audit Hebdomadaire.
 
-### PHASE 1 : LE COLLECTEUR (VIGUEUR - RAW DATA)
+### ⏳ PHASE 2 : MODULE LOGOS (VEILLE STRATÉGIQUE)
 
-L'objectif est de récupérer les données brutes des entraînements pour alimenter les piliers du Pentagone.
+L'objectif est de finaliser la phase d'intelligence artificielle qui était restée en suspens.
 
-* **1.1 Client Strava :** Créer `strava_client.py` pour récupérer les activités de la semaine passée.
-* **1.2 Parsing JSON :** Extraire les variables clés : date de début, type d'activité, temps de déplacement, fréquence cardiaque moyenne/max, et distance.
-* **1.3 Backup Local :** Sauvegarde automatique des activités dans `data/activities_raw.json` pour limiter les appels API et permettre des analyses historiques hors ligne.
+* **2.1 Collecte de sources :** Script d'automatisation (RSS ou scraping ciblé) pour traiter les sujets IA, Défense et OTAN.
+* **2.2 Résumé LLM :** Intégration de l'API OpenAI (ou un LLM local type Ollama) pour générer des synthèses d'articles ou de flux.
+* **2.3 Injection Notion :** Pousser ces résumés dans une base "Logos" ou en annexe de l'audit de la semaine.
 
-### PHASE 2 : LE MOTEUR PHYSIOLOGIQUE (ALGORITHME)
+### 🚀 PHASE 3 : LE MODULE FINANCE (FINARY LOCAL)
 
-L'objectif est de transformer les données de mouvement en métriques de performance et de fatigue.
+L'objectif est de créer un outil d'agrégation patrimoniale gratuit, sécurisé et local.
 
-* **2.1 Calcul du TSS :** Implémenter le calcul du Training Stress Score basé sur l'intensité et la durée de la séance.
-* **2.2 Logique de Charge :** Développer le script `fitness_math.py` pour calculer les métriques dynamiques selon le modèle de Coggan :
-* **CTL (Fitness) :** 
-$$CTL_{t} = CTL_{t-1} + \frac{TSS - CTL_{t-1}}{42}$$
-
-
-* **ATL (Fatigue) :** 
-$$ATL_{t} = ATL_{t-1} + \frac{TSS - ATL_{t-1}}{7}$$
+* **3.1 L'Agrégateur (Connecteurs) :** Développer `finance_collector.py`.
+* *Option A (Automatisée) :* Utiliser une API Open Banking (ex: GoCardless Bank Account Data) pour synchroniser Revolut et CMB en lecture seule.
+* *Option B (Semi-automatisée / Scraping) :* Créer des parsers Python pour lire automatiquement les exports CSV de Fortuneo (PEA), Linxea (AV Suravenir 2), CMB et Revolut (Comptes + 2 Pockets).
 
 
-* **TSB (Forme) :** 
-$$TSB = CTL - ATL$$
-
-
-
-
-* **2.3 Estimation VO2max :** Calculer la VO2max cible (objectif 70) via le rapport allure/fréquence cardiaque sur les séances d'endurance.
-
-### PHASE 3 : L'INTÉGRATEUR NOTION (POSTING)
-
-L'objectif est de centraliser les résultats dans le dashboard personnel.
-
-* **3.1 Mapping des Propriétés :** Configurer `notion_api.py` pour faire correspondre les variables Python aux colonnes Notion (Vigueur, Logos, Forge, Résonance, Système).
-* **3.2 Mise à jour de la Page :** Développer la fonction permettant de cibler l'Audit Hebdomadaire en cours par sa date et d'y injecter les métriques calculées.
-
-### PHASE 4 : EXTENSIONS (LOGOS ET STASIE)
-
-L'objectif est d'intégrer la veille stratégique et la santé numérique au système.
-
-* **4.1 Logos (Veille) :** Script d'automatisation pour traiter les sujets IA, Défense et OTAN et générer un résumé via LLM.
-* **4.2 Stasie (Santé Numérique) :** Intégration du temps d'écran et des métriques de sommeil pour identifier les ruptures d'intégrité ou la consommation passive.
+* **3.2 Catégorisation & Budget :** Créer une logique de catégorisation des transactions (Revenus, Dépenses fixes, Dépenses variables, Épargne).
+* **3.3 Générateur de Sankey :** Développer `finance_viz.py` en utilisant `plotly` pour générer un diagramme de Sankey mensuel représentant les flux : *Revenus $\rightarrow$ Budget (CMB/Revolut) $\rightarrow$ Dépenses & Épargne (PEA, AV, Pockets)*.
+* **3.4 Synthèse Notion :** Pousser la valorisation totale du patrimoine (Net Worth) et la répartition (Liquidités, Actions, Fonds Euros) dans l'Audit Hebdomadaire Notion, et intégrer le diagramme Sankey sous forme d'image ou de lien.
 
 ---
 
-## INSTRUCTIONS POUR L'AGENT (PROMPT INITIAL)
+## INSTRUCTIONS POUR L'AGENT (PROCHAIN PROMPT SUGGÉRÉ)
 
-"Bonjour, nous allons construire l'agent **system_audit** en Python. Nous commençons par la **PHASE 0**. Aide-moi à créer un script `auth_manager.py` capable de gérer l'authentification OAuth2 de Strava. Le script doit :
+"Bonjour, l'agent **system_audit** entame son **PIVOT SANTE (PHASE 1)**. Nous abandonnons l'idée de l'API Suunto directe au profit de la passerelle Intervals.icu.
+J'ai configuré mon fichier `.env` avec les variables `INTERVALS_ATHLETE_ID="i588082"` et `INTERVALS_API_KEY="70bzxkrymm8xvz48u5da182p3"`.
 
-1. Charger les credentials depuis un fichier `.env`.
-2. Gérer le premier échange de code via un serveur local temporaire ou une saisie manuelle d'URL.
-3. Sauvegarder les tokens (access et refresh) dans un fichier `tokens.json`.
-4. Inclure une fonction `get_valid_token()` qui vérifie l'expiration et rafraîchit le token si nécessaire."
+Aide-moi à coder le script complet `intervals_client.py` en respectant la règle d'**atomicité**. Le script doit interroger l'API HTTP Basic d'Intervals.icu, intercepter les potentielles erreurs de connexion, et extraire un dictionnaire propre contenant le CTL, l'ATL, le TSB et la VO2max la plus récente pour mon compte."
 
 ---
 
-## RÈGLES DE DÉVELOPPEMENT
+## RÈGLES DE DÉVELOPPEMENT SPÉCIFIQUES V2
+
+* **Confidentialité Financière :** Les données bancaires brutes (CSV, identifiants API) ne doivent jamais quitter l'environnement local. Aucune synchronisation cloud des fichiers bruts.
+* **Modularité :** Le système de santé (désormais basé sur Intervals.icu), le système de veille et le système financier doivent être des modules complètement indépendants qui se rejoignent uniquement au moment de la publication sur Notion.
+* **Principe de réalité :** Privilégier des API d'accès simples (comme l'authentification par clé d'Intervals.icu) ou des imports robustes de fichiers CSV/JSON déposés dans un dossier spécifique (`/data/inbox`) pour contourner les barrières des API d'entreprises fermées.
+
+---
+
+## RÈGLES DE DÉVELOPPEMENT GÉNÉRALES
 
 * **Atomicité :** Chaque phase doit être testable indépendamment (un script = une fonction précise).
-* **Sécurité :** Aucune clé API ou secret ne doit être écrit en dur dans le code ; utilisation stricte du fichier `.env`.
-* **Robustesse :** Gestion des erreurs de connexion (API timeouts, limites de quota Strava) avec des blocs d'exception appropriés.
+* **Sécurité :** Aucune clé API ou identifiant (ex: `INTERVALS_API_KEY`, `ATHLETE_ID`) ne doit être écrit en dur dans le code ; utilisation stricte du fichier `.env`.
+* **Robustesse :** Gestion propre des erreurs de connexion (API timeouts, codes HTTP d'erreur) avec des blocs d'exception appropriés.
