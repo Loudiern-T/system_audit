@@ -112,16 +112,35 @@ GoCardless Bank Account Data écarté : fermé aux nouveaux comptes depuis juill
 | CMB (comptes courants) | 📋 Export manuel → `data/inbox/cmb/` | `.csv` | Hebdomadaire |
 | Fortuneo (PEA) | 📋 Export manuel → `data/inbox/fortuneo/` | `.csv` | Hebdomadaire |
 | Revolut (comptes + pockets) | 📋 Export manuel → `data/inbox/revolut/` | `.csv` | Hebdomadaire |
-| Linxea (AV Suravenir 2) | ✍️ `data/inbox/linxea_valuation.yaml` | YAML | Manuel |
+| Linxea (AV Suravenir 2) | 📊 Export XLSX → `data/inbox/linxea/` | `.xlsx` | Mensuel |
+
+#### Snapshot patrimoine (2026-05-19)
+
+| Source | Solde | Détail |
+|---|---|---|
+| CMB Compte Chèques | 709,83 € | — |
+| CMB Livret Jeune | 1 600,00 € | — |
+| CMB LEP | 0,00 € | Virement 2 508 € en attente |
+| Revolut Compte courant | 2 511,65 € | — |
+| Revolut Épargne | 1 892,05 € | — |
+| Revolut Pockets | 227,16 € | — |
+| Linxea AV | 105,70 € | ETF World 45,24 € (PV +4,97 €) + Fonds euros 60,46 € |
+| PEA Fortuneo | — | À renseigner dans `fortuneo/soldes.yaml` |
+| **Net Worth partiel** | **7 046,39 €** | Hors PEA Fortuneo |
 
 #### Tâches (implémentation pas à pas)
 
-* **3.1 ✅ Structure `data/inbox/`** — dossiers sources + fichiers d'exemple.
-* **3.2 ⏳ `core/finance_collector.py`** — parseurs CSV CMB, Fortuneo, Revolut + lecteur YAML Linxea. Un parseur à la fois, validé avec un vrai export avant le suivant.
-  * **Format CMB (analysé)** : séparateur `;`, guillemets, décimales `,`, colonnes `Date operation;Date valeur;Libelle;Debit;Credit`. 3 comptes : Compte Chèques, Livret Jeune, LEP (vide — virement 2508€ en attente au 2026-05-19).
-* **3.3 `data/categories.yaml`** — règles de catégorisation des transactions (Revenus / Fixes / Variables / Épargne).
-* **3.4 `core/finance_viz.py`** — Sankey mensuel plotly : *Revenus → Budget → Dépenses & Épargne*. Export HTML local.
-* **3.5 Injection Notion** — Net Worth + répartition (Liquidités / Actions / Fonds Euros) dans l'Audit Hebdomadaire.
+* **3.1 ✅ Structure `data/inbox/`** — dossiers `cmb/`, `fortuneo/`, `revolut/`, `linxea/` + `soldes.yaml` par source.
+* **3.2 ✅ `core/finance_collector.py`** — collecteur complet toutes sources :
+  * CMB : 3 CSV (Chèques, Livret Jeune, LEP) + `soldes.yaml`. Format `;` guillemets, décimales `,`.
+  * Revolut : CSV unique multi-produit (Current/Deposit/Savings). Balances extraites de la colonne `Balance`, transferts internes dédupliqués.
+  * Linxea : XLSX export → valorisation ligne par ligne (parts × cotation, PV, perf YTD).
+  * Fortuneo : CSV cash PEA + `soldes.yaml` pour valeur liquidative (à renseigner manuellement).
+  * Catégorisation : `data/categories.yaml` — Revenus / Fixes / Variables / Épargne / Virements internes.
+  * Solde net distingue dépenses réelles vs allocations Revolut internes.
+* **3.3 ✅ `data/categories.yaml`** — règles de catégorisation des transactions.
+* **3.4 ⏳ `core/finance_viz.py`** — Sankey mensuel plotly : *Revenus → Budget → Dépenses & Épargne*. Export HTML local.
+* **3.5 `core/finance_viz.py` → Notion** — Net Worth + répartition (Liquidités / Actions / Fonds Euros) dans l'Audit Hebdomadaire.
 
 ---
 
