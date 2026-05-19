@@ -8,7 +8,8 @@
 
 * ✅ **Terminé :** Architecture de base, authentification, intégration Notion, Stasie (Santé numérique).
 * ✅ **Terminé :** Phase 1 — Refonte collecteur santé (`intervals_client.py`, nouveau `vigueur_bot.py`, archivage Strava).
-* ⏳ **À faire :** Logos (Veille IA) et Création du Module Finance.
+* ✅ **Terminé :** Phase 2 — Veille Stratégique (Logos) — gérée intégralement sur Make.com (scénario `5340087`).
+* ⏳ **En cours :** Phase 3 — Module Finance (agrégateur patrimonial local).
 
 ---
 
@@ -31,15 +32,17 @@ L'objectif est de s'appuyer sur l'agrégateur Intervals.icu pour récupérer dir
 * **1.2 Nettoyage du code hérité :** Suppression ou archivage définitif de `fitness_math.py` et désactivation de la logique d'authentification OAuth2 liée à Strava.
 * **1.3 Mise à jour du Mapping Notion :** Adapter `notion_api.py` pour injecter directement les quatre métriques clés prêtes à l'emploi dans le bloc "Pentagone Vigueur" de l'Audit Hebdomadaire.
 
-### ⏳ PHASE 2 : MODULE LOGOS (VEILLE STRATÉGIQUE)
+### ✅ PHASE 2 : MODULE LOGOS (VEILLE STRATÉGIQUE) — GÉRÉ SUR MAKE.COM
 
-L'objectif est de finaliser la phase d'intelligence artificielle qui était restée en suspens.
+La veille est entièrement automatisée via Make.com, sans code Python dans ce dépôt.
 
-* **2.1 Collecte de sources :** Script d'automatisation (RSS ou scraping ciblé) pour traiter les sujets IA, Défense et OTAN.
-* **2.2 Résumé LLM :** Intégration de l'API OpenAI (ou un LLM local type Ollama) pour générer des synthèses d'articles ou de flux.
-* **2.3 Injection Notion :** Pousser ces résumés dans une base "Logos" ou en annexe de l'audit de la semaine.
+* **Architecture :** Scénario Make.com `5340087` — exécution hebdomadaire (vendredi 20h).
+* **Pipeline :** Gmail trigger → HTML-to-text → `claude-haiku-4-5` (résumé 3 points, priorité, opportunité) → Notion DB Logos.
+* **Sources surveillées :** Snowball (finance), Rundown AI (tech), Rundown Robotics (tech), Polytechnique Insights (science), Extraterrien Podcast (santé).
+* **Base Notion cible :** `346de0b6-0f86-806c-aa98-000be44489d1`
+* **Ajout de source :** modifier le filtre `q` du module Gmail + le `if()` du champ `Source` dans le module Notion du scénario Make.com.
 
-### 🚀 PHASE 3 : LE MODULE FINANCE (FINARY LOCAL)
+### ⏳ PHASE 3 : LE MODULE FINANCE (FINARY LOCAL) — EN COURS
 
 L'objectif est de créer un outil d'agrégation patrimoniale gratuit, sécurisé et local.
 
