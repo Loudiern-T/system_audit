@@ -42,6 +42,60 @@ La veille est entièrement automatisée via Make.com, sans code Python dans ce d
 * **Base Notion cible :** `346de0b6-0f86-806c-aa98-000be44489d1`
 * **Ajout de source :** modifier le filtre `q` du module Gmail + le `if()` du champ `Source` dans le module Notion du scénario Make.com.
 
+### 🎓 CONTEXTE FINANCIER — PLAN ALTERNANCE
+
+#### Revenus mensuels
+
+| Source | Montant |
+|---|---|
+| Salaire net | 1 109,64 € |
+| APL | 178,00 € |
+| Prime d'activité | 201,51 € |
+| Action logement | 100,00 € |
+| Tickets restaurants | 189,00 € |
+| **Total** | **1 778,15 €** |
+
+#### Budget mensuel
+
+| Catégorie | Montant | % |
+|---|---|---|
+| Logement (loyer 350 + charges 50) | 400,00 € | 22,5 % |
+| Vie quotidienne (courses 320 + resto 50 + loisirs 30) | 400,00 € | 22,5 % |
+| Abonnements (Basic Fit 34,55 + Claude Code 9 + Strava 2,50) | 46,05 € | 2,6 % |
+| Transports | 100,00 € | 5,6 % |
+| Investissements | 832,10 € | 46,8 % |
+| **Total** | **1 778,15 €** | **100 %** |
+
+> 1 mois de dépenses = **946 €**
+
+#### Investissements mensuels
+
+| Enveloppe | Montant | Détail |
+|---|---|---|
+| PEA Fortuneo — ETF monde | 582,40 € | Capitalisation dividendes, ETF CAC recommandé |
+| AV Linxea Suravenir 2 | 249,70 € | 50 % fonds euros / 50 % UC (world + émergents + high yield) |
+
+*Conseil Alexandre : AV en 50/50 fonds euros / UC diversifiés (pas ETF — même risque que PEA + frais AV). Bonus PAB fonds euros optimisé.*
+
+#### Matelas de sécurité — Cible 6 000 €
+
+| Poche | Montant | Rôle |
+|---|---|---|
+| CMB Livret Jeune | 1 600 € | 1 mois de dépenses (946 €) + surplus |
+| Revolut | 1 892 € | 2 mois de dépenses |
+| LEP / AV | 2 508 € | Dernier recours — virement en attente (LEP vide au 2026-05-19) |
+
+*Conseil Alexandre : 3 000 € de tréso liquide trop faible pour le profil risque PEA → objectif doublé à 6 000 €.*
+
+#### Deadlines
+
+| Date | Objectif |
+|---|---|
+| ~~1 mars 2026~~ | ~~6 000 € de fonds propres — validé~~ |
+| 1 mars 2027 | 500 € restants équipement triathlon (cale vélo, tunique, capteurs puissance, casque) |
+
+---
+
 ### ⏳ PHASE 3 : LE MODULE FINANCE (FINARY LOCAL) — EN COURS
 
 L'objectif est de créer un outil d'agrégation patrimoniale gratuit, sécurisé et local.
@@ -64,6 +118,7 @@ GoCardless Bank Account Data écarté : fermé aux nouveaux comptes depuis juill
 
 * **3.1 ✅ Structure `data/inbox/`** — dossiers sources + fichiers d'exemple.
 * **3.2 ⏳ `core/finance_collector.py`** — parseurs CSV CMB, Fortuneo, Revolut + lecteur YAML Linxea. Un parseur à la fois, validé avec un vrai export avant le suivant.
+  * **Format CMB (analysé)** : séparateur `;`, guillemets, décimales `,`, colonnes `Date operation;Date valeur;Libelle;Debit;Credit`. 3 comptes : Compte Chèques, Livret Jeune, LEP (vide — virement 2508€ en attente au 2026-05-19).
 * **3.3 `data/categories.yaml`** — règles de catégorisation des transactions (Revenus / Fixes / Variables / Épargne).
 * **3.4 `core/finance_viz.py`** — Sankey mensuel plotly : *Revenus → Budget → Dépenses & Épargne*. Export HTML local.
 * **3.5 Injection Notion** — Net Worth + répartition (Liquidités / Actions / Fonds Euros) dans l'Audit Hebdomadaire.
