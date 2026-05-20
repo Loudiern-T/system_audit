@@ -1,0 +1,30 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# DynaStasie — Streamlit configuration
+# CHARTE GRAPHIQUE : toute couleur est définie ici et nulle part ailleurs.
+#
+# Palette "Deep Space" :
+#   Sky Blue  (Light)  #8ecae6  — texte principal sur fond sombre
+#   Blue Green         #219ebc  — accents secondaires
+#   Deep Space Blue    #023047  — fond principal
+#   Amber Flame        #ffb703  — boutons, liens, interactions primaires
+#   Tiger Orange       #fb8500  — alertes / emphase forte
+# ─────────────────────────────────────────────────────────────────────────────
+
+[theme]
+primaryColor             = "#ffb703"   # Amber Flame — boutons, liens, sélections
+backgroundColor          = "#023047"   # Deep Space Blue — fond principal
+secondaryBackgroundColor = "#012535"   # variante sombre — sidebar, expanders, cards
+textColor                = "#8ecae6"   # Sky Blue Light — texte lisible sur fond sombre
+font                     = "sans serif" # base Streamlit ; surcharge Futura via CSS inject
+
+[server]
+headless        = true
+port            = 8501
+enableCORS      = false
+enableXsrfProtection = true
+
+[browser]
+gatherUsageStats = false
+
+[runner]
+magicEnabled = false

@@ -157,7 +157,135 @@ Source : BLUEPRINT III — Temple physique : *"VO2max cible : 70"*.
 
 ---
 
-## 7. Guide de lancement
+## 7. Configuration Streamlit native
+
+### 7.1 `.streamlit/config.toml` — Thème & charte graphique
+
+**Règle absolue : toute couleur est définie dans ce fichier et nulle part ailleurs.**
+
+Le fichier centralise :
+- Le thème Streamlit (4 couleurs natives + police de base)
+- La configuration serveur (port, CORS, XSRF)
+
+```toml
+[theme]
+primaryColor             = "#ffb703"   # Amber Flame — boutons, liens
+backgroundColor          = "#023047"   # Deep Space Blue — fond principal
+secondaryBackgroundColor = "#012535"   # sidebar, expanders
+textColor                = "#8ecae6"   # Sky Blue Light — texte sur fond sombre
+font                     = "sans serif"
+
+[server]
+headless        = true
+port            = 8501
+enableCORS      = false
+
+[browser]
+gatherUsageStats = false
+```
+
+**Palette complète "Deep Space" :**
+
+| Nom | Hex | Usage |
+|-----|-----|-------|
+| Sky Blue (Light) | `#8ecae6` | texte principal, axes graphiques |
+| Blue Green | `#219ebc` | accents secondaires, séries data |
+| Deep Space Blue | `#023047` | fond principal (`backgroundColor`) |
+| Amber Flame | `#ffb703` | interactions primaires (`primaryColor`) |
+| Tiger Orange | `#fb8500` | alertes, emphase forte |
+
+**Police :** Futura® 100 (Thin/Extra Light) — police commerciale utilisée via `local()`.
+Fallback : Century Gothic → Trebuchet MS → sans-serif.
+Injection via `components.inject_theme()` au démarrage de l'app.
+
+### 7.2 `.streamlit/secrets.toml` — Variables sensibles
+
+Remplace le chargement `.env` dans le contexte Streamlit.
+**Ce fichier est gitignore — ne jamais committer.**
+
+Accès dans le code : `st.secrets["strava"]["client_id"]`
+
+```toml
+[strava]
+client_id     = "..."
+client_secret = "..."
+access_token  = "..."
+refresh_token = "..."
+
+[intervals_icu]
+athlete_id = "i588082"
+api_key    = "..."
+
+[notion]
+api_key     = "..."
+database_id = "..."
+
+[samsung]
+adb_host = "192.168.1.237"
+```
+
+> **Convention :** conserver le `.env` pour les bots CLI (logos_bot, vigueur_bot).
+> `secrets.toml` est réservé aux vues Streamlit qui ont besoin des credentials au runtime.
+
+### 7.3 Référence documentation officielle
+
+> Toute implémentation d'élément Streamlit doit d'abord consulter **https://docs.streamlit.io**
+> avant de coder une solution custom. Cela évite de réinventer des widgets natifs
+> (st.metric, st.progress, st.tabs, st.columns…) et garantit la cohérence des mises à jour.
+
+---
+
+## 8. `src/app/components.py` — Composants réutilisables
+
+Fichier central pour tous les éléments qui reviennent dans plusieurs vues.
+Ajouter ici tout nouveau composant partagé au lieu de le dupliquer.
+
+### 8.1 `PALETTE` — dict Python miroir du config.toml
+
+```python
+PALETTE = {
+    "sky_blue":   "#8ecae6",
+    "blue_green": "#219ebc",
+    "deep_space": "#023047",
+    "amber":      "#ffb703",
+    "tiger":      "#fb8500",
+}
+```
+
+Usage dans les figures Plotly : `color=components.PALETTE["amber"]`
+**Jamais de couleur hex en dur dans les vues — toujours via PALETTE.**
+
+### 8.2 `inject_theme()` — Police Futura® via CSS
+
+Injecte un bloc `<style>` qui :
+- Déclare `@font-face` avec `local('Futura ExtraLight')` + fallbacks
+- Applique `font-weight: 100` et `letter-spacing` sur tout l'arbre DOM
+- Force uppercase + spacing large sur les titres h1/h2/h3
+
+Appelé en premier dans `ui_main.py`, avant tout rendu.
+
+### 8.3 `render_sidebar(cw)` — Barre latérale unifiée
+
+Contient : titre DYNASTASIE, semaine courante, mode UTC/Entreprise,
+score de friction + progress bar, date du jour, widget Deezer.
+
+#### Widget Deezer (podcast intégré)
+
+```html
+<iframe title="deezer-widget"
+  src="https://widget.deezer.com/widget/light/show/2101202"
+  width="100%" height="190" frameborder="0"
+  allowtransparency="true"
+  allow="encrypted-media; clipboard-write">
+</iframe>
+```
+
+Rendu via `st.markdown(..., unsafe_allow_html=True)`.
+Show ID `2101202` = podcast configuré par l'utilisateur.
+
+---
+
+## 9. Guide de lancement
 
 ```bash
 # 1. Seeder les séquences (une seule fois)
@@ -176,10 +304,13 @@ PYTHONPATH=. streamlit run src/app/ui_main.py
 - [ ] Focus → badge S/A/B/C/D affiché si log existant
 - [ ] Finance → Sankey budgétaire visible (budget.yaml)
 - [ ] Vigueur → ligne cible VO2max=70 et zones TSB colorées (actif après sync Intervals.icu)
+- [ ] Sidebar → widget Deezer visible et fonctionnel
+- [ ] Police → Futura® (ou Century Gothic en fallback) appliquée sur tout le texte
+- [ ] Thème → fond Deep Space Blue, texte Sky Blue, boutons Amber
 
 ---
 
-## 8. Ce qui reste pour Phase 3+
+## 10. Ce qui reste pour Phase 3+
 
 | Feature | Raison du report |
 |---|---|
@@ -188,3 +319,4 @@ PYTHONPATH=. streamlit run src/app/ui_main.py
 | Feedback hebdo (RÉSONNANCE) | Nouveau formulaire dédié |
 | SQLCipher chiffrement DB | Optionnel — securité locale |
 | API FastAPI (app_api.py) | Stub prêt — Phase 4 |
+| Futura® self-hosted | Nécessite licence commerciale pour déploiement web |
