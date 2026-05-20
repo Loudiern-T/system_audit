@@ -5,3 +5,4 @@ requests
 pyyaml
 plotly
 openpyxl
+streamlit>=1.35

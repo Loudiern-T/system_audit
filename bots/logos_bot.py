@@ -9,8 +9,8 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from core.screen_time_client import get_screen_time_summary
-from core.notion_api import upsert_screen_time
+from src.collectors.screen_time_client import get_screen_time_summary
+from src.collectors.notion_api import upsert_screen_time
 
 
 def run(

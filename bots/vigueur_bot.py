@@ -9,8 +9,8 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from core.intervals_client import IntervalsClient, IntervalsAPIError
-from core.notion_api import upsert_vigueur, NotionAPIError
+from src.collectors.intervals_client import IntervalsClient, IntervalsAPIError
+from src.collectors.notion_api import upsert_vigueur, NotionAPIError
 
 
 def run(push_to_notion: bool = True) -> dict:

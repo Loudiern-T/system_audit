@@ -6,3 +6,8 @@ archives/
 .vigueur_exec.log
 .vigueur_run.log
 __pycache__/
+**/__pycache__/
+*.pyc
+db/dynastasie.db
+db/*.db
+.streamlit/secrets.toml
