@@ -9,7 +9,6 @@ Usage :
 """
 from __future__ import annotations
 
-import json
 import sys
 from datetime import date
 from pathlib import Path
@@ -322,9 +321,6 @@ def _build_treemap(soldes: dict) -> go.Figure:
 
 # ── HTML complet ───────────────────────────────────────────────────────────────
 
-def _checkbox_js_key(nom: str) -> str:
-    return "invest_" + nom.lower().replace(" ", "_").replace("—", "").replace("-", "").replace("é", "e").replace("è", "e")
-
 
 def _build_html(budget: dict, fig_sankey: go.Figure, fig_treemap: go.Figure, soldes: dict) -> str:
     sankey_div  = fig_sankey.to_html( full_html=False, include_plotlyjs=False, div_id="sankey")
@@ -333,24 +329,6 @@ def _build_html(budget: dict, fig_sankey: go.Figure, fig_treemap: go.Figure, sol
     revenus   = budget["revenus"]
     depenses  = budget["depenses"]
     total_rev = sum(r["montant"] for r in revenus)
-
-    # Checkboxes investissements
-    invest_items = depenses.get("investissements", {}).get("postes", [])
-    checkboxes_html = ""
-    checkbox_keys   = []
-    for p in invest_items:
-        if not p.get("suivi_mensuel"):
-            continue
-        key = _checkbox_js_key(p["nom"])
-        checkbox_keys.append(key)
-        checkboxes_html += f"""
-        <label class="check-item" onclick="toggleCheck('{key}', this)">
-          <span class="check-box" id="box_{key}">☐</span>
-          <span class="check-label">
-            <strong>{p['nom']}</strong> — {p['montant']:.2f} €
-            <span class="check-detail">{p.get('detail', '')}</span>
-          </span>
-        </label>"""
 
     # Calculs soldes
     net_worth = (
@@ -410,20 +388,6 @@ def _build_html(budget: dict, fig_sankey: go.Figure, fig_treemap: go.Figure, sol
   .total-row .solde-label {{ color: rgba(255,255,255,.5); }}
   .total-row .solde-val   {{ color: #fff; font-size: 1.4rem; }}
 
-  /* Checkboxes */
-  .check-list  {{ display: flex; flex-direction: column; gap: 8px; }}
-  .check-item  {{ display: flex; align-items: center; gap: 14px; cursor: pointer;
-                  background: #F9F8F7; border-radius: 10px; padding: 14px 16px;
-                  border: 1.5px solid #EDEDEB; transition: all .15s; user-select: none; }}
-  .check-item:hover {{ border-color: #C85A74; background: #FDF5F7; }}
-  .check-item.done  {{ background: #F5FBF8; border-color: #78C8B8; }}
-  .check-box   {{ font-size: 1.3rem; line-height: 1; flex-shrink: 0; width: 26px; text-align: center; color: #C85A74; }}
-  .check-item.done .check-box {{ color: #78C8B8; }}
-  .check-label {{ flex: 1; }}
-  .check-label strong {{ display: block; font-size: .9rem; font-weight: 600; }}
-  .check-detail {{ display: block; font-size: .76rem; color: #B0B0B0; margin-top: 2px; }}
-  .check-mois  {{ font-size: .7rem; color: #C0C0C0; margin-top: 14px; }}
-
   /* Budget table */
   table {{ width: 100%; border-collapse: collapse; font-size: .88rem; }}
   th    {{ text-align: left; padding: 8px 10px; color: #9A9A9A; font-weight: 500; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid #EDEDEB; }}
@@ -481,16 +445,6 @@ def _build_html(budget: dict, fig_sankey: go.Figure, fig_treemap: go.Figure, sol
   {sankey_div}
 </div>
 
-<!-- Suivi investissements -->
-<div class="card">
-  <h2>Suivi investissements du mois</h2>
-  <p class="subtitle">Cocher au fur et à mesure — état sauvegardé localement dans le navigateur</p>
-  <div class="check-list">
-    {checkboxes_html}
-  </div>
-  <p class="check-mois" id="check-mois-label"></p>
-</div>
-
 <!-- Tableau budget -->
 <div class="card">
   <h2>Répartition budget mensuel</h2>
@@ -511,41 +465,6 @@ def _build_html(budget: dict, fig_sankey: go.Figure, fig_treemap: go.Figure, sol
 </div>
 
 <script>
-const MOIS_KEY = 'invest_mois';
-const KEYS     = {json.dumps(checkbox_keys)};
-
-function getMois() {{
-  const d = new Date();
-  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0');
-}}
-
-function init() {{
-  const mois = getMois();
-  const saved = localStorage.getItem(MOIS_KEY);
-  if (saved !== mois) {{
-    KEYS.forEach(k => localStorage.removeItem(k));
-    localStorage.setItem(MOIS_KEY, mois);
-  }}
-  document.getElementById('check-mois-label').textContent =
-    'Suivi pour ' + mois + ' — se réinitialise automatiquement le 1er du mois.';
-  KEYS.forEach(k => {{
-    const done = localStorage.getItem(k) === '1';
-    const box  = document.getElementById('box_' + k);
-    if (box) {{
-      box.textContent   = done ? '☑' : '☐';
-      box.closest('label').classList.toggle('done', done);
-    }}
-  }});
-}}
-
-function toggleCheck(key, el) {{
-  const box  = document.getElementById('box_' + key);
-  const done = localStorage.getItem(key) !== '1';
-  localStorage.setItem(key, done ? '1' : '0');
-  box.textContent = done ? '☑' : '☐';
-  el.classList.toggle('done', done);
-}}
-
 async function syncFinance() {{
   const btn  = document.getElementById('sync-btn');
   const icon = document.getElementById('sync-icon');
@@ -571,8 +490,6 @@ async function syncFinance() {{
     text.textContent = 'Sync Notion';
   }}, 3000);
 }}
-
-init();
 </script>
 </body>
 </html>"""

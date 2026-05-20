@@ -201,8 +201,13 @@ def upsert_finance(
     if not resolved_db_id:
         raise NotionAPIError("Missing NOTION_DATABASE_ID environment variable.")
 
+    # Ensure schema columns exist (no-op if already present).
+    # Checkbox columns are NOT written during update_page — user manages them manually in Notion.
     active_client.patch_database(resolved_db_id, {
-        "Capital (€)": {"number": {"format": "number"}},
+        "Capital (€)":           {"number": {"format": "number"}},
+        "Investissement PEA":    {"checkbox": {}},
+        "AV Fonds euros":        {"checkbox": {}},
+        "AV UC diversifiés":     {"checkbox": {}},
     })
 
     week_start = _week_start(target_date)
