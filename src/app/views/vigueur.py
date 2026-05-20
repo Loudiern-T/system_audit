@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from src.app.components import GRAY, PALETTE, VIGUEUR_COLORS
 from src.database.connection import db_session
 
 _VO2MAX_TARGET = 70.0
@@ -47,14 +48,13 @@ def render() -> None:
                           annotation_text="Forme", annotation_position="left")
         fig_tsb.add_hline(y=0, line_dash="dot", line_color="rgba(0,0,0,0.3)", line_width=1)
 
-        colors = {"ctl_moy": "#1A1A2E", "atl_moy": "#C85A74", "tsb_moy": "#78C8B8"}
         names  = {"ctl_moy": "CTL (Forme Long)", "atl_moy": "ATL (Fatigue)", "tsb_moy": "TSB (Fraîcheur)"}
         for col in metrics_cols:
             fig_tsb.add_trace(go.Scatter(
                 x=df["week_start"], y=df[col],
                 mode="lines+markers",
                 name=names.get(col, col),
-                line=dict(color=colors.get(col, "#666"), width=2),
+                line=dict(color=VIGUEUR_COLORS.get(col, GRAY), width=2),
                 marker=dict(size=5),
             ))
 
@@ -72,7 +72,7 @@ def render() -> None:
         if "distance_km" in df.columns and df["distance_km"].notna().any():
             fig2 = px.bar(df, x="week_start", y="distance_km",
                           title="Distance hebdo (km)",
-                          color_discrete_sequence=["#1A1A2E"])
+                          color_discrete_sequence=[PALETTE["blue_green"]])
             fig2.update_layout(height=260, margin=dict(l=0, r=0, t=40, b=0))
             st.plotly_chart(fig2, use_container_width=True)
 
@@ -83,7 +83,7 @@ def render() -> None:
                 x=df["week_start"], y=df["vo2max"],
                 mode="lines+markers",
                 name="VO2max",
-                line=dict(color="#C85A74", width=2),
+                line=dict(color=PALETTE["amber"], width=2),
                 marker=dict(size=5),
             ))
             # Ligne cible VO2max = 70 (BLUEPRINT : objectif du Temple)

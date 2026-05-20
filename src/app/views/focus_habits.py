@@ -4,6 +4,7 @@ import datetime
 
 import streamlit as st
 
+from src.app.components import GRAY, PALETTE, RANK_COLORS
 from src.core.focus_manager import (
     get_active_session,
     get_week_sessions,
@@ -14,7 +15,6 @@ from src.core.habit_manager import get_week_habits, upsert_habit_log
 from src.core.system_engine import get_or_create_week_id
 from src.database.connection import db_session
 
-_RANK_COLOR = {"S": "#1A1A2E", "A": "#2E6B3E", "B": "#4A7A9B", "C": "#9B6B2E", "D": "#9B2E2E"}
 _RANK_LABEL = {"S": "S — Parfait", "A": "A — Excellent", "B": "B — Bien", "C": "C — Passable", "D": "D — À retravailler"}
 
 
@@ -60,7 +60,7 @@ def _focus_chart(week_id: int) -> None:
         df, x="date_session", y="total_min",
         labels={"date_session": "Date", "total_min": "Durée (min)"},
         title="Sessions Focus — 4 dernières semaines",
-        color_discrete_sequence=["#1A1A2E"],
+        color_discrete_sequence=[PALETTE["deep_space"]],
     )
     fig.update_layout(height=220, margin=dict(l=0, r=0, t=40, b=0))
     st.plotly_chart(fig, use_container_width=True)
@@ -111,7 +111,7 @@ def render(current_week: dict | None) -> None:
         # Rang du jour (si déjà loggué)
         rank = _day_rank(date_str)
         if rank:
-            color = _RANK_COLOR.get(rank, "#666")
+            color = RANK_COLORS.get(rank, GRAY)
             label = _RANK_LABEL.get(rank, rank)
             st.markdown(
                 f'<span style="background:{color};color:white;padding:3px 12px;'

@@ -1,20 +1,30 @@
-"""Composants réutilisables DynaStasie — sidebar, CSS, widgets."""
+"""Composants réutilisables DynaStasie — sidebar, CSS, widgets.
+
+Toutes les couleurs sont importées depuis src.styles (source unique de vérité).
+"""
 from __future__ import annotations
 
 import datetime
 
 import streamlit as st
 
-# ── Palette (miroir de .streamlit/config.toml) ────────────────────────────────
-# Source unique de vérité pour les couleurs utilisées dans les figures Plotly
-# et les éléments HTML custom. NE PAS définir de couleurs ailleurs.
-PALETTE = {
-    "sky_blue":   "#8ecae6",  # texte / axes
-    "blue_green": "#219ebc",  # accents secondaires
-    "deep_space": "#023047",  # fond / séries principales
-    "amber":      "#ffb703",  # highlight / boutons (= primaryColor config.toml)
-    "tiger":      "#fb8500",  # alertes / emphase forte
-}
+from src.styles import (
+    GRAY,
+    MODE_COLORS,
+    PALETTE,
+    RANK_COLORS,
+    TRANSPARENT,
+    TREEMAP_COLORS,
+    VIGUEUR_COLORS,
+    WHITE,
+)
+
+# Re-export pour que les vues puissent importer depuis un seul endroit.
+__all__ = [
+    "PALETTE", "RANK_COLORS", "VIGUEUR_COLORS", "MODE_COLORS",
+    "TREEMAP_COLORS", "GRAY", "WHITE", "TRANSPARENT",
+    "inject_theme", "render_sidebar",
+]
 
 # ── Widget Deezer ─────────────────────────────────────────────────────────────
 _DEEZER_WIDGET = """
@@ -30,42 +40,40 @@ _DEEZER_WIDGET = """
 # ── Injection CSS / Police ────────────────────────────────────────────────────
 
 def inject_theme() -> None:
-    """Injecte Futura® et les surcharges CSS de la charte graphique.
+    """Injecte Satoshi Variable depuis static/fonts + surcharges CSS de charte.
 
-    Futura® est une police commerciale. Elle est utilisée via local() (disponible
-    si installée sur la machine hôte). En production distante, Century Gothic
-    ou Trebuchet MS constituent le fallback le plus fidèle.
-    font-weight: 100 correspond à la variante Futura® Thin / Extra Light.
+    La police est servie via staticFolderPath (config.toml [server]) au chemin
+    /app/static/fonts/Satoshi-Variable.woff2. Aucun réseau externe requis.
+    font-weight 300 = Satoshi Light (variante par défaut).
     """
     st.markdown(
         """
 <style>
-/* ── Futura® 100 (Thin) — fallback Century Gothic ── */
 @font-face {
-  font-family: 'Futura';
-  src: local('Futura ExtraLight'), local('Futura-ExtraLight'),
-       local('Futura Light'),      local('Futura-Light'),
-       local('Century Gothic'),    local('CenturyGothic');
-  font-weight: 100;
+  font-family: 'Satoshi';
+  src: url('/app/static/fonts/Satoshi-Variable.woff2') format('woff2'),
+       url('/app/static/fonts/Satoshi-Variable.woff')  format('woff'),
+       url('/app/static/fonts/Satoshi-Variable.ttf')   format('truetype');
+  font-weight: 300 900;
+  font-display: swap;
   font-style: normal;
 }
 
 html, body, [class*="css"] {
-  font-family: 'Futura', 'Century Gothic', 'Trebuchet MS', sans-serif !important;
-  font-weight: 100;
-  letter-spacing: 0.04em;
+  font-family: 'Satoshi', sans-serif !important;
+  font-weight: 300;
+  letter-spacing: 0.03em;
 }
 
 h1, h2, h3 {
-  letter-spacing: 0.10em;
-  font-weight: 200;
+  font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-/* Ajuste la police dans les onglets Streamlit */
 button[data-baseweb="tab"] {
-  font-family: 'Futura', 'Century Gothic', sans-serif !important;
-  letter-spacing: 0.08em;
+  font-family: 'Satoshi', sans-serif !important;
+  letter-spacing: 0.05em;
 }
 </style>
         """,
@@ -76,7 +84,7 @@ button[data-baseweb="tab"] {
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 
 def render_sidebar(cw: dict | None) -> None:
-    """Rend la barre latérale : navigation, métriques semaine, widget Deezer."""
+    """Rend la barre latérale : nav, métriques semaine, widget Deezer."""
     with st.sidebar:
         st.title("DYNASTASIE")
         st.markdown("---")
@@ -94,7 +102,6 @@ def render_sidebar(cw: dict | None) -> None:
         st.markdown("---")
         st.caption(f"Aujourd'hui : {datetime.date.today().isoformat()}")
 
-        # ── Podcast Deezer ────────────────────────────────────────────────────
         st.markdown("---")
         st.markdown("**Écoute**")
         st.markdown(_DEEZER_WIDGET, unsafe_allow_html=True)

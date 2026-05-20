@@ -18,10 +18,13 @@ textColor                = "#8ecae6"   # Sky Blue Light — texte lisible sur fo
 font                     = "sans serif" # base Streamlit ; surcharge Futura via CSS inject
 
 [server]
-headless        = true
-port            = 8501
-enableCORS      = false
+headless             = true
+port                 = 8501
+enableCORS           = false
 enableXsrfProtection = true
+# Sert le dossier static/ (résolu depuis src/app/ — répertoire du script)
+# Accessible via /app/static/<fichier> dans le navigateur
+staticFolderPath     = "static"
 
 [browser]
 gatherUsageStats = false

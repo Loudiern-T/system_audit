@@ -4,6 +4,7 @@ import json
 
 import streamlit as st
 
+from src.app.components import MODE_COLORS, PALETTE
 from src.database.connection import db_session
 
 
@@ -129,7 +130,7 @@ def render(current_week: dict | None) -> None:
 
     # Badge mode
     mode = current_week.get("mode_actif") or "UTC"
-    mode_color = "#1A1A2E" if mode == "UTC" else "#6B3A7D"
+    mode_color = MODE_COLORS.get(mode, PALETTE["deep_space"])
     st.markdown(
         f'<span style="background:{mode_color};color:white;padding:4px 14px;'
         f'border-radius:20px;font-size:.85rem;font-weight:600;">⚙ Mode {mode}</span>',
@@ -166,14 +167,14 @@ def render(current_week: dict | None) -> None:
                 r=vals, theta=axes,
                 fill="toself",
                 fillcolor="rgba(26,26,46,0.18)",
-                line=dict(color="#1A1A2E", width=2.5),
+                line=dict(color=PALETTE["deep_space"], width=2.5),
                 name="Semaine actuelle",
                 hovertemplate="%{theta} : %{r:.0f}%<extra></extra>",
             ))
             fig.update_layout(
                 polar=dict(
                     radialaxis=dict(visible=True, range=[0, 100], tickfont=dict(size=9), showticklabels=False),
-                    angularaxis=dict(tickfont=dict(size=12, color="#1A1A2E")),
+                    angularaxis=dict(tickfont=dict(size=12, color=PALETTE["sky_blue"])),
                     bgcolor="rgba(0,0,0,0)",
                 ),
                 showlegend=False,

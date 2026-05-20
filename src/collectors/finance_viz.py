@@ -13,9 +13,11 @@ import sys
 from datetime import date
 from pathlib import Path
 
-ROOT_DIR = Path(__file__).resolve().parents[1]
-if str(ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(ROOT_DIR))
+_SRC_DIR  = Path(__file__).resolve().parents[1]   # src/
+ROOT_DIR  = Path(__file__).resolve().parents[2]   # project root
+for _p in [str(ROOT_DIR), str(_SRC_DIR)]:
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 try:
     import yaml
@@ -27,41 +29,17 @@ try:
 except ImportError:
     raise SystemExit("plotly manquant — pip install plotly")
 
+from src.styles import (
+    HTML as _HTML,
+    SANKEY_LINK_ALPHA as _LINK_ALPHA,
+    SANKEY_NODE_COLORS as _COL,
+    TRANSPARENT,
+    TREEMAP_COLORS,
+    WHITE,
+)
+
 BUDGET_FILE = ROOT_DIR / "data" / "budget.yaml"
 OUTPUT      = ROOT_DIR / "data" / "inbox" / "finance_dashboard.html"
-
-# ── Palette Finary — pastels groupés par famille ───────────────────────────────
-_COL = {
-    # Revenus : bleu pervenche
-    "revenus":    "#8FA8E0",
-    # Nœud central : pêche chaud
-    "budget":     "#F0A878",
-    # Investissements : famille rose/framboise
-    "invest":     "#E88C9C",
-    "pea":        "#C85A74",
-    "av_fe":      "#D4788E",
-    "av_uc":      "#EAA8B8",
-    # Logement : famille mauve/prune
-    "logement":   "#B890C8",
-    # Vie quotidienne : lavande
-    "vie":        "#A898D8",
-    # Abonnements : menthe/teal
-    "abos":       "#78C8B8",
-    # Transports : bleu ciel
-    "transports": "#70B8D0",
-}
-
-# Liens transparents colorés selon la source (style Finary)
-_LINK_ALPHA = {
-    "revenus":    "rgba(143,168,224,0.30)",
-    "budget":     "rgba(240,168,120,0.25)",
-    "invest":     "rgba(232,140,156,0.30)",
-    "logement":   "rgba(184,144,200,0.30)",
-    "vie":        "rgba(168,152,216,0.30)",
-    "abos":       "rgba(120,200,184,0.30)",
-    "transports": "rgba(112,184,208,0.30)",
-    "default":    "rgba(200,200,200,0.25)",
-}
 
 
 def _load_yaml(path: Path) -> dict:
@@ -215,11 +193,11 @@ def _build_sankey(budget: dict) -> go.Figure:
     fig.update_layout(
         title=dict(
             text=f"Flux budgétaire mensuel — {budget.get('mois_reference', '')}",
-            font=dict(size=16, family="Inter, sans-serif"),
+            font=dict(size=16, family="Satoshi, sans-serif"),
             x=0.01,
         ),
-        font=dict(size=12, family="Inter, sans-serif", color="#333"),
-        paper_bgcolor="#FFFFFF",
+        font=dict(size=12, family="Satoshi, sans-serif"),
+        paper_bgcolor=TRANSPARENT,
         height=520,
         margin=dict(l=20, r=20, t=60, b=20),
     )
@@ -230,27 +208,27 @@ def _build_sankey(budget: dict) -> go.Figure:
 
 _TREEMAP_CATS: dict[str, dict] = {
     "Liquidités": {
-        "color": "#8FA8E0",
+        "color": TREEMAP_COLORS["Liquidités"],
         "keys":   ["cmb_cheques",  "rev_cheques",  "rev_pocket"],
         "labels": ["CMB Chèques",  "Revolut Personnel", "Revolut Pockets"],
     },
     "Livrets": {
-        "color": "#70B8D0",
+        "color": TREEMAP_COLORS["Livrets"],
         "keys":   ["cmb_lj",            "cmb_lep",   "rev_epargne"],
         "labels": ["CMB Livret Jeune",  "CMB LEP",   "Revolut Épargne"],
     },
     "Actions": {
-        "color": "#C85A74",
+        "color": TREEMAP_COLORS["Actions"],
         "keys":   ["fortuneo_pea",   "linxea_uc"],
         "labels": ["PEA Fortuneo",   "AV Linxea UC"],
     },
     "Fonds euros": {
-        "color": "#EAA8B8",
+        "color": TREEMAP_COLORS["Fonds euros"],
         "keys":   ["linxea_fe"],
         "labels": ["AV Linxea Fonds euros"],
     },
     "Immobilier": {
-        "color": "#B890C8",
+        "color": TREEMAP_COLORS["Immobilier"],
         "keys":   [],
         "labels": [],
     },
@@ -262,7 +240,7 @@ def _build_treemap(soldes: dict) -> go.Figure:
     labels:     list[str]   = ["Patrimoine"]
     parents:    list[str]   = [""]
     values:     list[float] = [0.0]
-    colors:     list[str]   = ["#F6F5F3"]
+    colors:     list[str]   = [TREEMAP_COLORS["root"]]
     customdata: list[str]   = [""]
 
     total = 0.0
@@ -296,7 +274,7 @@ def _build_treemap(soldes: dict) -> go.Figure:
         parents=parents,
         values=values,
         branchvalues="total",
-        marker=dict(colors=colors, line=dict(width=3, color="#F6F5F3")),
+        marker=dict(colors=colors, line=dict(width=3, color=TREEMAP_COLORS["root"])),
         customdata=customdata,
         texttemplate=(
             "<b>%{label}</b><br>"
@@ -308,12 +286,12 @@ def _build_treemap(soldes: dict) -> go.Figure:
         ),
         textfont=dict(size=13, family="Inter, sans-serif", color="white"),
         textposition="middle center",
-        root_color="#F6F5F3",
+        root_color=TREEMAP_COLORS["root"],
         maxdepth=2,
     ))
     fig.update_layout(
         margin=dict(l=0, r=0, t=0, b=0),
-        paper_bgcolor="#FFFFFF",
+        paper_bgcolor=TRANSPARENT,
         height=380,
     )
     return fig
@@ -350,17 +328,17 @@ def _build_html(budget: dict, fig_sankey: go.Figure, fig_treemap: go.Figure, sol
         )
 
     tiles = (
-        _tile("CMB Chèques",       soldes["cmb_cheques"],  accent="#8FA8E0")
-        + _tile("CMB Livret Jeune",  soldes["cmb_lj"],       accent="#70B8D0")
-        + _tile("CMB LEP",           soldes["cmb_lep"],      accent="#70B8D0")
-        + _tile("Revolut Personnel", soldes["rev_cheques"],  accent="#8FA8E0")
-        + _tile("Revolut Épargne",   soldes["rev_epargne"],  accent="#70B8D0")
-        + _tile("Revolut Pockets",   soldes["rev_pocket"],   accent="#8FA8E0")
+        _tile("CMB Chèques",       soldes["cmb_cheques"],  accent=TREEMAP_COLORS["Liquidités"])
+        + _tile("CMB Livret Jeune",  soldes["cmb_lj"],       accent=TREEMAP_COLORS["Livrets"])
+        + _tile("CMB LEP",           soldes["cmb_lep"],      accent=TREEMAP_COLORS["Livrets"])
+        + _tile("Revolut Personnel", soldes["rev_cheques"],  accent=TREEMAP_COLORS["Liquidités"])
+        + _tile("Revolut Épargne",   soldes["rev_epargne"],  accent=TREEMAP_COLORS["Livrets"])
+        + _tile("Revolut Pockets",   soldes["rev_pocket"],   accent=TREEMAP_COLORS["Liquidités"])
         + _tile("PEA Fortuneo",      soldes["fortuneo_pea"],
                 note="À renseigner dans fortuneo/soldes.yaml" if pea_note else "",
-                accent="#C85A74")
-        + _tile("AV Linxea UC",      soldes["linxea_uc"],    accent="#C85A74")
-        + _tile(f"AV Linxea Fonds euros", soldes["linxea_fe"], accent="#EAA8B8")
+                accent=TREEMAP_COLORS["Actions"])
+        + _tile("AV Linxea UC",      soldes["linxea_uc"],    accent=TREEMAP_COLORS["Actions"])
+        + _tile(f"AV Linxea Fonds euros", soldes["linxea_fe"], accent=TREEMAP_COLORS["Fonds euros"])
     )
 
     return f"""<!DOCTYPE html>
@@ -371,40 +349,54 @@ def _build_html(budget: dict, fig_sankey: go.Figure, fig_treemap: go.Figure, sol
 <title>Finance Dashboard — {budget.get('mois_reference', '')}</title>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
 <style>
+  :root {{
+    --bg:         {_HTML['bg']};
+    --card:       {_HTML['card']};
+    --text:       {_HTML['text']};
+    --muted:      {_HTML['text_muted']};
+    --border:     {_HTML['border']};
+    --item-bg:    {_HTML['item_bg']};
+    --total-bg:   {_HTML['total_bg']};
+    --accent:     {_HTML['accent']};
+    --btn:        {_HTML['btn_default']};
+    --btn-ok:     {_HTML['btn_ok']};
+    --btn-err:    {_HTML['btn_error']};
+    --pct:        {_HTML['pct']};
+  }}
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-  body {{ font-family: Inter, system-ui, sans-serif; background: #F6F5F3; color: #1A1A2E; padding: 28px 20px; max-width: 1100px; margin: 0 auto; }}
+  body {{ font-family: Satoshi, system-ui, sans-serif; background: var(--bg); color: var(--text); padding: 28px 20px; max-width: 1100px; margin: 0 auto; }}
   h1   {{ font-size: 1.4rem; font-weight: 700; margin-bottom: 4px; letter-spacing: -.02em; }}
-  h2   {{ font-size: .72rem; font-weight: 600; color: #9A9A9A; margin: 0 0 14px; text-transform: uppercase; letter-spacing: .08em; }}
-  .card {{ background: #fff; border-radius: 16px; padding: 22px 26px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.04); }}
-  .subtitle {{ color: #B0B0B0; font-size: .78rem; margin-bottom: 16px; }}
+  h2   {{ font-size: .72rem; font-weight: 600; color: var(--muted); margin: 0 0 14px; text-transform: uppercase; letter-spacing: .08em; }}
+  .card {{ background: var(--card); border-radius: 16px; padding: 22px 26px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.04); }}
+  .subtitle {{ color: var(--pct); font-size: .78rem; margin-bottom: 16px; }}
 
   /* Soldes */
   .soldes-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }}
-  .solde-item  {{ border-radius: 10px; padding: 14px 16px; background: #F9F8F7; border: 1px solid #EDEDEB; }}
-  .solde-label {{ font-size: .72rem; color: #9A9A9A; font-weight: 500; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .05em; }}
-  .solde-val   {{ font-size: 1.2rem; font-weight: 700; color: #1A1A2E; }}
-  .solde-note  {{ font-size: .68rem; color: #E07A00; margin-top: 4px; font-weight: 500; }}
-  .total-row   {{ grid-column: 1 / -1; background: #1A1A2E; border: none; }}
+  .solde-item  {{ border-radius: 10px; padding: 14px 16px; background: var(--item-bg); border: 1px solid var(--border); }}
+  .solde-label {{ font-size: .72rem; color: var(--muted); font-weight: 500; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .05em; }}
+  .solde-val   {{ font-size: 1.2rem; font-weight: 700; color: var(--text); }}
+  .solde-note  {{ font-size: .68rem; color: var(--accent); margin-top: 4px; font-weight: 500; }}
+  .total-row   {{ grid-column: 1 / -1; background: var(--total-bg); border: none; }}
   .total-row .solde-label {{ color: rgba(255,255,255,.5); }}
-  .total-row .solde-val   {{ color: #fff; font-size: 1.4rem; }}
+  .total-row .solde-val   {{ color: {WHITE}; font-size: 1.4rem; }}
 
   /* Budget table */
   table {{ width: 100%; border-collapse: collapse; font-size: .88rem; }}
-  th    {{ text-align: left; padding: 8px 10px; color: #9A9A9A; font-weight: 500; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid #EDEDEB; }}
-  td    {{ padding: 10px 10px; border-bottom: 1px solid #F5F4F2; }}
+  th    {{ text-align: left; padding: 8px 10px; color: var(--muted); font-weight: 500; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid var(--border); }}
+  td    {{ padding: 10px 10px; border-bottom: 1px solid var(--border); }}
   td:first-child {{ font-weight: 500; }}
-  tr:last-child td {{ border-bottom: none; font-weight: 700; background: #F9F8F7; border-radius: 6px; }}
+  tr:last-child td {{ border-bottom: none; font-weight: 700; background: var(--item-bg); border-radius: 6px; }}
   .right {{ text-align: right; font-variant-numeric: tabular-nums; }}
-  .pct   {{ color: #B0B0B0; font-size: .82rem; }}
+  .pct   {{ color: var(--pct); font-size: .82rem; }}
 
   /* Bouton sync */
   .sync-bar {{ display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }}
-  .sync-btn {{ background: #1A1A2E; color: #fff; border: none; border-radius: 10px;
+  .sync-btn {{ background: var(--btn); color: {WHITE}; border: none; border-radius: 10px;
                padding: 10px 22px; font-size: .88rem; font-weight: 600; cursor: pointer;
                display: flex; align-items: center; gap: 8px; transition: background .2s, opacity .2s; }}
   .sync-btn:disabled {{ opacity: .6; cursor: not-allowed; }}
-  .sync-btn.ok    {{ background: #78C8B8; }}
-  .sync-btn.error {{ background: #E88C9C; }}
+  .sync-btn.ok    {{ background: var(--btn-ok); }}
+  .sync-btn.error {{ background: var(--btn-err); }}
 </style>
 </head>
 <body>
