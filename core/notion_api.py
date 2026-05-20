@@ -183,19 +183,10 @@ def upsert_screen_time(
 
 
 def _build_finance_properties(metrics: dict) -> dict:
-    props: dict = {}
-    mapping = {
-        "net_worth":     "Net Worth (€)",
-        "cmb_total":     "Liquidités CMB (€)",
-        "revolut_total": "Revolut (€)",
-        "fortuneo_pea":  "PEA Fortuneo (€)",
-        "linxea_av":     "AV Linxea (€)",
-    }
-    for key, notion_name in mapping.items():
-        val = metrics.get(key)
-        if val is not None:
-            props[notion_name] = {"number": round(float(val), 2)}
-    return props
+    val = metrics.get("net_worth")
+    if val is None:
+        return {}
+    return {"Capital (€)": {"number": round(float(val), 2)}}
 
 
 def upsert_finance(
@@ -204,18 +195,14 @@ def upsert_finance(
     target_date: date | None = None,
     client: NotionClient | None = None,
 ) -> dict:
-    """Update the weekly Notion page with finance metrics (net worth + breakdown)."""
+    """Update the weekly Notion page with finance metrics (capital total only)."""
     active_client = client or NotionClient()
     resolved_db_id = database_id or os.getenv("NOTION_DATABASE_ID")
     if not resolved_db_id:
         raise NotionAPIError("Missing NOTION_DATABASE_ID environment variable.")
 
     active_client.patch_database(resolved_db_id, {
-        "Net Worth (€)":        {"number": {"format": "number"}},
-        "Liquidités CMB (€)":   {"number": {"format": "number"}},
-        "Revolut (€)":          {"number": {"format": "number"}},
-        "PEA Fortuneo (€)":     {"number": {"format": "number"}},
-        "AV Linxea (€)":        {"number": {"format": "number"}},
+        "Capital (€)": {"number": {"format": "number"}},
     })
 
     week_start = _week_start(target_date)

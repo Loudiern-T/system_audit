@@ -432,11 +432,26 @@ def _build_html(budget: dict, fig_sankey: go.Figure, fig_treemap: go.Figure, sol
   tr:last-child td {{ border-bottom: none; font-weight: 700; background: #F9F8F7; border-radius: 6px; }}
   .right {{ text-align: right; font-variant-numeric: tabular-nums; }}
   .pct   {{ color: #B0B0B0; font-size: .82rem; }}
+
+  /* Bouton sync */
+  .sync-bar {{ display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }}
+  .sync-btn {{ background: #1A1A2E; color: #fff; border: none; border-radius: 10px;
+               padding: 10px 22px; font-size: .88rem; font-weight: 600; cursor: pointer;
+               display: flex; align-items: center; gap: 8px; transition: background .2s, opacity .2s; }}
+  .sync-btn:disabled {{ opacity: .6; cursor: not-allowed; }}
+  .sync-btn.ok    {{ background: #78C8B8; }}
+  .sync-btn.error {{ background: #E88C9C; }}
 </style>
 </head>
 <body>
 
-<h1>Finance Dashboard</h1>
+<div style="display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:4px;">
+  <h1>Finance Dashboard</h1>
+  <button id="sync-btn" class="sync-btn" onclick="syncFinance()">
+    <span id="sync-icon">&#8593;</span>
+    <span id="sync-text">Sync Notion</span>
+  </button>
+</div>
 <p class="subtitle">Généré le {date.today().isoformat()} — mois de référence : {budget.get('mois_reference', '')}</p>
 
 <!-- Treemap patrimoine -->
@@ -529,6 +544,32 @@ function toggleCheck(key, el) {{
   localStorage.setItem(key, done ? '1' : '0');
   box.textContent = done ? '☑' : '☐';
   el.classList.toggle('done', done);
+}}
+
+async function syncFinance() {{
+  const btn  = document.getElementById('sync-btn');
+  const icon = document.getElementById('sync-icon');
+  const text = document.getElementById('sync-text');
+  btn.disabled = true;
+  btn.className = 'sync-btn';
+  icon.textContent = '⟳';
+  text.textContent = 'Synchronisation…';
+  try {{
+    await fetch('/sync-finance');
+    btn.className = 'sync-btn ok';
+    icon.textContent = '✓';
+    text.textContent = 'Synchronisé !';
+  }} catch(e) {{
+    btn.className = 'sync-btn error';
+    icon.textContent = '✗';
+    text.textContent = 'Erreur';
+  }}
+  setTimeout(() => {{
+    btn.disabled = false;
+    btn.className = 'sync-btn';
+    icon.innerHTML = '&#8593;';
+    text.textContent = 'Sync Notion';
+  }}, 3000);
 }}
 
 init();
