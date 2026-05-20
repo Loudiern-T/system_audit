@@ -64,9 +64,9 @@ def _render_budget_table(budget: dict) -> None:
     try:
         import pandas as pd
         st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-    except ImportError:
+    except Exception:
         for r in rows:
-            st.write(r)
+            st.text(f"{r['Catégorie']:<35} {r['Montant (€)']:>10}  {r['% revenus']:>8}")
 
 
 def render() -> None:
@@ -91,8 +91,9 @@ def render() -> None:
                 fig = px.pie(df, names="classe_actif", values="solde",
                              title="Répartition patrimoniale")
                 st.plotly_chart(fig, use_container_width=True)
-        except ImportError:
-            st.table(rows)
+        except Exception:
+            for r in rows:
+                st.text(f"{r['libelle']} ({r['classe_actif']}) : {r['solde']:.2f} € — {r['date_snapshot']}")
     else:
         st.info("Aucun snapshot de solde en base. Importez vos fichiers CSV dans `data/inbox/`.")
 
@@ -123,8 +124,8 @@ def render() -> None:
             import pandas as pd
             df_tx = pd.DataFrame([dict(r) for r in txs])
             st.dataframe(df_tx, use_container_width=True, hide_index=True)
-        except ImportError:
+        except Exception:
             for tx in txs:
-                st.write(dict(tx))
+                st.text(f"{tx['date_op']}  {tx['montant']:+.2f}€  {tx['libelle']}")
     else:
         st.info("Aucune transaction importée.")

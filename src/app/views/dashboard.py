@@ -113,9 +113,9 @@ def _render_history() -> None:
         })
         df = df.drop(columns=["week_start"])
         st.dataframe(df, use_container_width=True, hide_index=True)
-    except ImportError:
+    except Exception:
         for r in rows:
-            st.write(dict(r))
+            st.text(f"{r['week_label']} | {r['mode_actif']} | F:{r['friction_score']} | {r['deep_focus_min']}min focus")
 
 
 # ── Rendu principal ───────────────────────────────────────────────────────────

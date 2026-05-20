@@ -174,6 +174,6 @@ def render(current_week: dict | None) -> None:
                           "lecture_10min", "sport_marche_45min", "jeune_intermittent"]]
                 df.columns = ["Date", "Rang", "Récup", "Focus", "Lecture", "Sport", "Jeûne"]
                 st.dataframe(df, use_container_width=True, hide_index=True)
-            except ImportError:
+            except Exception:
                 for h in habits:
-                    st.write(h)
+                    st.text(f"{h['date_log']} — récup:{h['bonne_recup_8h9h']} focus:{h['deep_focus_90min']} lecture:{h['lecture_10min']} sport:{h['sport_marche_45min']} jeûne:{h['jeune_intermittent']}")
