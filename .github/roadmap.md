@@ -139,8 +139,12 @@ GoCardless Bank Account Data écarté : fermé aux nouveaux comptes depuis juill
   * Catégorisation : `data/categories.yaml` — Revenus / Fixes / Variables / Épargne / Virements internes.
   * Solde net distingue dépenses réelles vs allocations Revolut internes.
 * **3.3 ✅ `data/categories.yaml`** — règles de catégorisation des transactions.
-* **3.4 ⏳ `core/finance_viz.py`** — Sankey mensuel plotly : *Revenus → Budget → Dépenses & Épargne*. Export HTML local.
-* **3.5 `core/finance_viz.py` → Notion** — Net Worth + répartition (Liquidités / Actions / Fonds Euros) dans l'Audit Hebdomadaire.
+* **3.4 ✅ `core/finance_viz.py`** — Sankey mensuel plotly : *Revenus → Budget → Dépenses & Épargne*. Palette Finary. Export HTML local.
+* **3.5 ✅ `core/finance_viz.py` → Notion + Docker** — Net Worth + répartition (CMB / Revolut / PEA / AV Linxea) dans l'Audit Hebdomadaire.
+  * `GET /finance` — dashboard Sankey servi directement par le Docker webhook (plus de `xdg-open`).
+  * `GET /finance/refresh` — régénère le HTML puis le sert.
+  * `GET /sync-finance` — pousse 5 métriques Notion : Net Worth, Liquidités CMB, Revolut, PEA Fortuneo, AV Linxea.
+  * `pyyaml`, `plotly`, `openpyxl` ajoutés à `requirements.txt` (manquaient dans le container Docker).
 
 ---
 
