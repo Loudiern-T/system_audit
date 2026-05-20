@@ -97,6 +97,22 @@ def _run_logos_fetch_only() -> str:
     )
 
 
+def _run_finance_notion() -> str:
+    from core.finance_collector import display_all
+    from core.notion_api import upsert_finance
+    metrics = display_all()
+    upsert_finance(metrics)
+    return json.dumps(
+        {
+            "status": "ok",
+            "net_worth": metrics.get("net_worth"),
+            "pea": metrics.get("fortuneo_pea"),
+            "av": metrics.get("linxea_av"),
+        },
+        ensure_ascii=True,
+    )
+
+
 def _verify_secret(request_secret: str | None) -> bool:
     expected = os.getenv("WEBHOOK_SECRET", "")
     if not expected:
@@ -153,16 +169,36 @@ _HTML_OK_FETCH = (
     "</body></html>"
 ).encode("utf-8")
 
+_HTML_OK_FINANCE = (
+    '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">'
+    f"<title>Sync Finance</title>{_STYLE}</head><body>"
+    "<h2>&#128200; Sync Finance lanc&eacute;</h2>"
+    "<p>Le patrimoine est en cours de synchronisation.<br>"
+    "La page Notion de cette semaine sera mise &agrave; jour dans quelques secondes.</p>"
+    "<p><small>Tu peux fermer cet onglet.</small></p>"
+    "</body></html>"
+).encode("utf-8")
+
 _ROUTES_GET = {
     "/sync-health-data": (_HTML_OK_VIGUEUR, _run_vigueur_bot),
     "/sync-screen-time": (_HTML_OK_LOGOS, _run_logos_bot),
     "/fetch-screen-time": (_HTML_OK_FETCH, _run_logos_fetch_only),
+    "/sync-finance": (_HTML_OK_FINANCE, _run_finance_notion),
 }
 
 
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         route = self.path.rstrip("/")
+
+        # Static finance dashboard — no lock, just serve the file
+        if route == "/finance":
+            self._serve_finance()
+            return
+        if route == "/finance/refresh":
+            self._refresh_finance()
+            return
+
         if route not in _ROUTES_GET:
             self._send(404, b"Not found", "text/plain")
             return
@@ -211,6 +247,22 @@ class _Handler(BaseHTTPRequestHandler):
                 _run_lock.release()
 
         threading.Thread(target=_background, daemon=True).start()
+
+    def _serve_finance(self) -> None:
+        dashboard = ROOT_DIR / "data" / "inbox" / "finance_dashboard.html"
+        if not dashboard.exists():
+            self._send(
+                404,
+                b"Dashboard non gen\xc3\xa9r\xc3\xa9. Lancez: python3 -m core.finance_viz",
+                "text/plain; charset=utf-8",
+            )
+            return
+        self._send(200, dashboard.read_bytes(), "text/html; charset=utf-8")
+
+    def _refresh_finance(self) -> None:
+        from core.finance_viz import main as viz_main
+        viz_main()
+        self._serve_finance()
 
     def _send(self, code: int, body: bytes, content_type: str) -> None:
         self.send_response(code)

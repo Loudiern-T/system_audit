@@ -182,6 +182,57 @@ def upsert_screen_time(
     return updated
 
 
+def _build_finance_properties(metrics: dict) -> dict:
+    props: dict = {}
+    mapping = {
+        "net_worth":     "Net Worth (€)",
+        "cmb_total":     "Liquidités CMB (€)",
+        "revolut_total": "Revolut (€)",
+        "fortuneo_pea":  "PEA Fortuneo (€)",
+        "linxea_av":     "AV Linxea (€)",
+    }
+    for key, notion_name in mapping.items():
+        val = metrics.get(key)
+        if val is not None:
+            props[notion_name] = {"number": round(float(val), 2)}
+    return props
+
+
+def upsert_finance(
+    metrics: dict,
+    database_id: str | None = None,
+    target_date: date | None = None,
+    client: NotionClient | None = None,
+) -> dict:
+    """Update the weekly Notion page with finance metrics (net worth + breakdown)."""
+    active_client = client or NotionClient()
+    resolved_db_id = database_id or os.getenv("NOTION_DATABASE_ID")
+    if not resolved_db_id:
+        raise NotionAPIError("Missing NOTION_DATABASE_ID environment variable.")
+
+    active_client.patch_database(resolved_db_id, {
+        "Net Worth (€)":        {"number": {"format": "number"}},
+        "Liquidités CMB (€)":   {"number": {"format": "number"}},
+        "Revolut (€)":          {"number": {"format": "number"}},
+        "PEA Fortuneo (€)":     {"number": {"format": "number"}},
+        "AV Linxea (€)":        {"number": {"format": "number"}},
+    })
+
+    week_start = _week_start(target_date)
+    page = find_week_page(active_client, resolved_db_id, week_start)
+
+    if page is None:
+        page = create_week_page(active_client, resolved_db_id, week_start)
+        print(f"Created Notion page for week starting {week_start.isoformat()}")
+    else:
+        print(f"Found existing Notion page for week starting {week_start.isoformat()}")
+
+    finance_props = _build_finance_properties(metrics)
+    updated = active_client.update_page(page["id"], finance_props)
+    print(f"Updated Notion page {page['id']} with {len(finance_props)} finance metrics.")
+    return updated
+
+
 def upsert_vigueur(
     metrics: dict,
     database_id: str | None = None,

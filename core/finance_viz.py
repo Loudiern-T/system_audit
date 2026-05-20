@@ -410,7 +410,7 @@ def main() -> int:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(html, encoding="utf-8")
     print(f"Dashboard généré : {OUTPUT}")
-    print(f"Ouvrir avec : xdg-open '{OUTPUT}'")
+    print("Ouvrir dans le navigateur : http://localhost:8090/finance")
     return 0
 
 
