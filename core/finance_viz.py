@@ -73,18 +73,46 @@ def _load_yaml(path: Path) -> dict:
 
 
 def _load_soldes() -> dict:
-    """Soldes réels depuis les soldes.yaml de chaque source."""
-    inbox = ROOT_DIR / "data" / "inbox"
+    """Soldes réels — soldes.yaml de chaque source + Linxea XLSX (via finance_collector)."""
+    inbox    = ROOT_DIR / "data" / "inbox"
     cmb      = _load_yaml(inbox / "cmb"      / "soldes.yaml")
     fortuneo = _load_yaml(inbox / "fortuneo" / "soldes.yaml")
+    revolut  = _load_yaml(inbox / "revolut"  / "soldes.yaml")
 
-    cptes = cmb.get("comptes", {})
+    cmb_cptes = cmb.get("comptes", {})
+    rev_cptes = revolut.get("comptes", {})
+
+    try:
+        import warnings
+        from core.finance_collector import load_linxea as _lx
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            linxea = _lx()
+        lignes       = linxea.get("lignes", [])
+        linxea_date  = linxea.get("date", "?")
+    except Exception:
+        lignes      = []
+        linxea_date = "?"
+
+    linxea_fe = sum(l["valeur"] for l in lignes if "euros" in l.get("support", "").lower())
+    linxea_uc = sum(l["valeur"] for l in lignes if "euros" not in l.get("support", "").lower())
+
     return {
-        "date":        cmb.get("date", "?"),
-        "cmb_cheques": cptes.get("cheques", {}).get("solde", 0.0),
-        "cmb_lj":      cptes.get("livret_jeune", {}).get("solde", 0.0),
-        "cmb_lep":     cptes.get("lep", {}).get("solde", 0.0),
-        "fortuneo_pea":fortuneo.get("pea", {}).get("valeur_liquidative", 0.0),
+        "date":         cmb.get("date", "?"),
+        "linxea_date":  linxea_date,
+        # CMB
+        "cmb_cheques":  cmb_cptes.get("cheques",       {}).get("solde", 0.0),
+        "cmb_lj":       cmb_cptes.get("livret_jeune",  {}).get("solde", 0.0),
+        "cmb_lep":      cmb_cptes.get("lep",           {}).get("solde", 0.0),
+        # Revolut
+        "rev_cheques":  rev_cptes.get("cheques",       {}).get("solde", 0.0),
+        "rev_epargne":  rev_cptes.get("épargne",       {}).get("solde", 0.0),
+        "rev_pocket":   rev_cptes.get("pocket",        {}).get("solde", 0.0),
+        # Fortuneo
+        "fortuneo_pea": fortuneo.get("pea",            {}).get("valeur_liquidative", 0.0),
+        # Linxea
+        "linxea_uc":    linxea_uc,
+        "linxea_fe":    linxea_fe,
     }
 
 
@@ -199,14 +227,108 @@ def _build_sankey(budget: dict) -> go.Figure:
     return fig
 
 
+# ── Treemap patrimonial ───────────────────────────────────────────────────────
+
+_TREEMAP_CATS: dict[str, dict] = {
+    "Liquidités": {
+        "color": "#8FA8E0",
+        "keys":   ["cmb_cheques",  "rev_cheques",  "rev_pocket"],
+        "labels": ["CMB Chèques",  "Revolut Personnel", "Revolut Pockets"],
+    },
+    "Livrets": {
+        "color": "#70B8D0",
+        "keys":   ["cmb_lj",            "cmb_lep",   "rev_epargne"],
+        "labels": ["CMB Livret Jeune",  "CMB LEP",   "Revolut Épargne"],
+    },
+    "Actions": {
+        "color": "#C85A74",
+        "keys":   ["fortuneo_pea",   "linxea_uc"],
+        "labels": ["PEA Fortuneo",   "AV Linxea UC"],
+    },
+    "Fonds euros": {
+        "color": "#EAA8B8",
+        "keys":   ["linxea_fe"],
+        "labels": ["AV Linxea Fonds euros"],
+    },
+    "Immobilier": {
+        "color": "#B890C8",
+        "keys":   [],
+        "labels": [],
+    },
+}
+
+
+def _build_treemap(soldes: dict) -> go.Figure:
+    """Treemap du patrimoine groupé par classe d'actifs."""
+    labels:     list[str]   = ["Patrimoine"]
+    parents:    list[str]   = [""]
+    values:     list[float] = [0.0]
+    colors:     list[str]   = ["#F6F5F3"]
+    customdata: list[str]   = [""]
+
+    total = 0.0
+    for cat_name, cat in _TREEMAP_CATS.items():
+        items = [
+            (lbl, soldes.get(k, 0.0))
+            for k, lbl in zip(cat["keys"], cat["labels"])
+        ]
+        cat_total = sum(v for _, v in items)
+        if cat_total == 0.0:
+            continue
+        total += cat_total
+        labels.append(cat_name)
+        parents.append("Patrimoine")
+        values.append(cat_total)
+        colors.append(cat["color"])
+        customdata.append(f"{cat_total:,.0f} €")
+        for lbl, val in items:
+            if val == 0.0:
+                continue
+            labels.append(lbl)
+            parents.append(cat_name)
+            values.append(val)
+            colors.append(cat["color"])
+            customdata.append(f"{val:,.0f} €")
+
+    values[0] = total
+
+    fig = go.Figure(go.Treemap(
+        labels=labels,
+        parents=parents,
+        values=values,
+        branchvalues="total",
+        marker=dict(colors=colors, line=dict(width=3, color="#F6F5F3")),
+        customdata=customdata,
+        texttemplate=(
+            "<b>%{label}</b><br>"
+            "%{customdata}<br>"
+            "<span style='font-size:11px;opacity:.8'>%{percentRoot:.1%}</span>"
+        ),
+        hovertemplate=(
+            "<b>%{label}</b><br>%{customdata}<br>%{percentRoot:.1%}<extra></extra>"
+        ),
+        textfont=dict(size=13, family="Inter, sans-serif", color="white"),
+        textposition="middle center",
+        root_color="#F6F5F3",
+        maxdepth=2,
+    ))
+    fig.update_layout(
+        margin=dict(l=0, r=0, t=0, b=0),
+        paper_bgcolor="#FFFFFF",
+        height=380,
+    )
+    return fig
+
+
 # ── HTML complet ───────────────────────────────────────────────────────────────
 
 def _checkbox_js_key(nom: str) -> str:
     return "invest_" + nom.lower().replace(" ", "_").replace("—", "").replace("-", "").replace("é", "e").replace("è", "e")
 
 
-def _build_html(budget: dict, fig: go.Figure, soldes: dict) -> str:
-    sankey_div = fig.to_html(full_html=False, include_plotlyjs="cdn", div_id="sankey")
+def _build_html(budget: dict, fig_sankey: go.Figure, fig_treemap: go.Figure, soldes: dict) -> str:
+    sankey_div  = fig_sankey.to_html( full_html=False, include_plotlyjs=False, div_id="sankey")
+    treemap_div = fig_treemap.to_html(full_html=False, include_plotlyjs=False, div_id="treemap")
 
     revenus   = budget["revenus"]
     depenses  = budget["depenses"]
@@ -230,10 +352,38 @@ def _build_html(budget: dict, fig: go.Figure, soldes: dict) -> str:
           </span>
         </label>"""
 
-    # Tableau soldes réels
-    cmb_total = soldes["cmb_cheques"] + soldes["cmb_lj"] + soldes["cmb_lep"]
-    lep_note  = " ⚠ virement en attente" if soldes["cmb_lep"] == 0 else ""
-    pea_note  = " ⚠ à renseigner" if soldes["fortuneo_pea"] == 0 else ""
+    # Calculs soldes
+    net_worth = (
+        soldes["cmb_cheques"] + soldes["cmb_lj"] + soldes["cmb_lep"]
+        + soldes["rev_cheques"] + soldes["rev_epargne"] + soldes["rev_pocket"]
+        + soldes["fortuneo_pea"] + soldes["linxea_uc"] + soldes["linxea_fe"]
+    )
+    pea_note = soldes["fortuneo_pea"] == 0
+
+    # Tuiles soldes — helper pour générer une tuile
+    def _tile(label: str, val: float, note: str = "", accent: str = "") -> str:
+        accent_style = f"border-left: 3px solid {accent};" if accent else ""
+        note_html    = f'<div class="solde-note">{note}</div>' if note else ""
+        return (
+            f'<div class="solde-item" style="{accent_style}">'
+            f'<div class="solde-label">{label}</div>'
+            f'<div class="solde-val">{val:,.2f} €</div>'
+            f'{note_html}</div>'
+        )
+
+    tiles = (
+        _tile("CMB Chèques",       soldes["cmb_cheques"],  accent="#8FA8E0")
+        + _tile("CMB Livret Jeune",  soldes["cmb_lj"],       accent="#70B8D0")
+        + _tile("CMB LEP",           soldes["cmb_lep"],      accent="#70B8D0")
+        + _tile("Revolut Personnel", soldes["rev_cheques"],  accent="#8FA8E0")
+        + _tile("Revolut Épargne",   soldes["rev_epargne"],  accent="#70B8D0")
+        + _tile("Revolut Pockets",   soldes["rev_pocket"],   accent="#8FA8E0")
+        + _tile("PEA Fortuneo",      soldes["fortuneo_pea"],
+                note="À renseigner dans fortuneo/soldes.yaml" if pea_note else "",
+                accent="#C85A74")
+        + _tile("AV Linxea UC",      soldes["linxea_uc"],    accent="#C85A74")
+        + _tile(f"AV Linxea Fonds euros", soldes["linxea_fe"], accent="#EAA8B8")
+    )
 
     return f"""<!DOCTYPE html>
 <html lang="fr">
@@ -241,6 +391,7 @@ def _build_html(budget: dict, fig: go.Figure, soldes: dict) -> str:
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Finance Dashboard — {budget.get('mois_reference', '')}</title>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
 <style>
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
   body {{ font-family: Inter, system-ui, sans-serif; background: #F6F5F3; color: #1A1A2E; padding: 28px 20px; max-width: 1100px; margin: 0 auto; }}
@@ -249,17 +400,17 @@ def _build_html(budget: dict, fig: go.Figure, soldes: dict) -> str:
   .card {{ background: #fff; border-radius: 16px; padding: 22px 26px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06), 0 4px 16px rgba(0,0,0,.04); }}
   .subtitle {{ color: #B0B0B0; font-size: .78rem; margin-bottom: 16px; }}
 
-  /* Soldes — style Finary : tuiles colorées discrètes */
-  .soldes-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }}
+  /* Soldes */
+  .soldes-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }}
   .solde-item  {{ border-radius: 10px; padding: 14px 16px; background: #F9F8F7; border: 1px solid #EDEDEB; }}
   .solde-label {{ font-size: .72rem; color: #9A9A9A; font-weight: 500; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .05em; }}
-  .solde-val   {{ font-size: 1.25rem; font-weight: 700; color: #1A1A2E; }}
+  .solde-val   {{ font-size: 1.2rem; font-weight: 700; color: #1A1A2E; }}
   .solde-note  {{ font-size: .68rem; color: #E07A00; margin-top: 4px; font-weight: 500; }}
   .total-row   {{ grid-column: 1 / -1; background: #1A1A2E; border: none; }}
   .total-row .solde-label {{ color: rgba(255,255,255,.5); }}
-  .total-row .solde-val   {{ color: #fff; }}
+  .total-row .solde-val   {{ color: #fff; font-size: 1.4rem; }}
 
-  /* Checkboxes — style Finary */
+  /* Checkboxes */
   .check-list  {{ display: flex; flex-direction: column; gap: 8px; }}
   .check-item  {{ display: flex; align-items: center; gap: 14px; cursor: pointer;
                   background: #F9F8F7; border-radius: 10px; padding: 14px 16px;
@@ -288,32 +439,22 @@ def _build_html(budget: dict, fig: go.Figure, soldes: dict) -> str:
 <h1>Finance Dashboard</h1>
 <p class="subtitle">Généré le {date.today().isoformat()} — mois de référence : {budget.get('mois_reference', '')}</p>
 
+<!-- Treemap patrimoine -->
+<div class="card">
+  <h2>Répartition patrimoniale</h2>
+  <p class="subtitle">Par classe d'actifs — cliquer pour détailler · modifier via <code>data/inbox/*/soldes.yaml</code></p>
+  {treemap_div}
+</div>
+
 <!-- Soldes réels -->
 <div class="card">
-  <h2>Patrimoine réel</h2>
-  <p class="subtitle">Mis à jour au {soldes['date']} — modifier via <code>data/inbox/*/soldes.yaml</code></p>
+  <h2>Comptes &amp; soldes</h2>
+  <p class="subtitle">CMB au {soldes['date']} · Linxea au {soldes['linxea_date']} · Revolut en temps réel</p>
   <div class="soldes-grid">
-    <div class="solde-item">
-      <div class="solde-label">CMB Compte chèques</div>
-      <div class="solde-val">{soldes['cmb_cheques']:,.2f} €</div>
-    </div>
-    <div class="solde-item">
-      <div class="solde-label">CMB Livret Jeune</div>
-      <div class="solde-val">{soldes['cmb_lj']:,.2f} €</div>
-    </div>
-    <div class="solde-item">
-      <div class="solde-label">CMB LEP</div>
-      <div class="solde-val">{soldes['cmb_lep']:,.2f} €</div>
-      {'<div class="solde-note">Virement 2 508 € en attente</div>' if lep_note else ''}
-    </div>
-    <div class="solde-item">
-      <div class="solde-label">PEA Fortuneo</div>
-      <div class="solde-val">{soldes['fortuneo_pea']:,.2f} €</div>
-      {'<div class="solde-note">À renseigner dans fortuneo/soldes.yaml</div>' if pea_note else ''}
-    </div>
+    {tiles}
     <div class="solde-item total-row">
-      <div class="solde-label">CMB total</div>
-      <div class="solde-val">{cmb_total:,.2f} €</div>
+      <div class="solde-label">Net Worth total</div>
+      <div class="solde-val">{net_worth:,.2f} €</div>
     </div>
   </div>
 </div>
@@ -401,11 +542,12 @@ init();
 def main() -> int:
     budget = _load_yaml(BUDGET_FILE)
     if not budget:
-        raise SystemExit(f"data/budget.yaml introuvable ou vide.")
+        raise SystemExit("data/budget.yaml introuvable ou vide.")
 
-    soldes = _load_soldes()
-    fig    = _build_sankey(budget)
-    html   = _build_html(budget, fig, soldes)
+    soldes      = _load_soldes()
+    fig_sankey  = _build_sankey(budget)
+    fig_treemap = _build_treemap(soldes)
+    html        = _build_html(budget, fig_sankey, fig_treemap, soldes)
 
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(html, encoding="utf-8")
