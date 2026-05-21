@@ -1,13 +1,34 @@
 services:
-  system-audit:
+
+  # ── Webhook server — Notion sync (port 8090) ───────────────────────────────
+  # Endpoints : /sync-health-data (vigueur_bot), /sync-screen-time (logos_bot)
+  # Boutons Notion (plan gratuit) → http://<ip_locale>:8090/<endpoint>
+  webhook:
     build: .
-    container_name: system-audit
+    container_name: dynastasie-webhook
     restart: always
     user: "1000:1000"
     ports:
       - "8090:8090"
-    env_file:
-      - .env
+    env_file: .env
     volumes:
       - ./data:/app/data
+      - ./db:/app/db
       - ${HOME}/.android:/root/.android:ro
+    command: ["python3", "-m", "bots.webhook_server"]
+
+  # ── Streamlit app — interface DynaStasie (port 8501) ──────────────────────
+  # Accès local : http://localhost:8501
+  # Partage les mêmes volumes data/ et db/ que le webhook
+  streamlit:
+    build: .
+    container_name: dynastasie-streamlit
+    restart: always
+    user: "1000:1000"
+    ports:
+      - "8501:8501"
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+      - ./db:/app/db
+    command: ["streamlit", "run", "src/app/ui_main.py"]

@@ -19,6 +19,7 @@ font                     = "sans serif" # base Streamlit ; surcharge Futura via 
 
 [server]
 headless             = true
+address              = "0.0.0.0"   # bind sur toutes les interfaces (requis pour Docker)
 port                 = 8501
 enableCORS           = false
 enableXsrfProtection = true
