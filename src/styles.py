@@ -8,10 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-try:
-    import tomllib
-except ImportError:
-    import tomli as tomllib  # type: ignore[no-redef]  # backport Python < 3.11
+import tomli as tomllib  # type: ignore[no-redef]  # backport Python < 3.11
 
 _CFG_PATH = Path(__file__).parent / "styles.toml"
 with open(_CFG_PATH, "rb") as _f:
