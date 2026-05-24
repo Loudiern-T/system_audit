@@ -9,8 +9,18 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from src.collectors.screen_time_client import get_screen_time_summary
 from src.collectors.notion_api import upsert_screen_time
+from src.collectors.screen_time_client import get_screen_time_summary
+from src.collectors.screen_time_store import load_store, week_start_dt
+from src.database.connection import db_session
+
+_UPSERT_SESSION = """
+INSERT INTO screen_sessions (package, app_name, session_start, session_end, duration_seconds)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(package, session_start) DO UPDATE SET
+    session_end      = excluded.session_end,
+    duration_seconds = excluded.duration_seconds
+"""
 
 
 def run(
@@ -33,6 +43,19 @@ def run(
     )
     for app in top_apps:
         print(f"  {app['name']:<30} {app['foreground_minutes']} min")
+
+    # Sync current-week sessions from JSON store → SQLite
+    store = load_store()
+    ws_str = week_start_dt().strftime("%Y-%m-%dT%H:%M:%S")
+    week_rows = [
+        (s["package"], s["name"], s["start"], s["end"], s["duration_seconds"])
+        for s in store["sessions"]
+        if s["start"] >= ws_str
+    ]
+    if week_rows:
+        with db_session() as conn:
+            conn.executemany(_UPSERT_SESSION, week_rows)
+        print(f"[DB] {len(week_rows)} sessions écran insérées/mises à jour.")
 
     notion_page = None
     if push_to_notion:
@@ -60,7 +83,7 @@ def main() -> int:
     parser.add_argument(
         "--host",
         default=None,
-        help="IP du Samsung (ex: 192.168.1.42). Remplace SAMSUNG_ADB_HOST dans .env.",
+        help="IP du Samsung (ex: 192.168.1.42). Remplace samsung.adb_host dans secrets.toml.",
     )
     parser.add_argument("--top-n", type=int, default=5, help="Nombre d'apps à lister.")
     parser.add_argument(

@@ -1,8 +1,11 @@
 pandas
 numpy>=1.24,<2
-python-dotenv
 requests
 pyyaml
 plotly
 openpyxl
 streamlit>=1.35
+streamlit-calendar>=1.0
+icalendar>=5.0
+cryptography>=42.0
+tomli>=2.0; python_version < "3.11"

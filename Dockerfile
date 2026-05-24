@@ -5,7 +5,7 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 
 # adb : requis par logos_bot (sync Samsung ADB via WiFi)
-RUN apt-get update && apt-get install -y --no-install-recommends adb \
+RUN apt-get update && apt-get install -y --no-install-recommends adb tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 # adb stocke les clés RSA pour le pairing de l'appareil

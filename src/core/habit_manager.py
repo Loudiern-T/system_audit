@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from src.database.connection import db_session
 from src.core.system_engine import get_or_create_week_id, trigger_cascade_week
+from src.database.connection import db_session
 
 
 def upsert_habit_log(
@@ -19,6 +19,7 @@ def upsert_habit_log(
     Déclenche la cascade semaine après chaque appel.
     """
     from datetime import datetime
+
     jour_label = datetime.strptime(date_str, "%Y-%m-%d").strftime("%A")
     week_id = get_or_create_week_id(date_str)
 
@@ -38,9 +39,18 @@ def upsert_habit_log(
                 jeune_intermittent = excluded.jeune_intermittent,
                 status             = excluded.status,
                 note_libre         = excluded.note_libre""",
-            (date_str, jour_label, week_id,
-             int(bonne_recup), int(deep_focus), int(lecture),
-             int(sport), int(jeune), status, note),
+            (
+                date_str,
+                jour_label,
+                week_id,
+                int(bonne_recup),
+                int(deep_focus),
+                int(lecture),
+                int(sport),
+                int(jeune),
+                status,
+                note,
+            ),
         )
 
     trigger_cascade_week(week_id)

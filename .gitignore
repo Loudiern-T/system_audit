@@ -11,3 +11,4 @@ __pycache__/
 db/dynastasie.db
 db/*.db
 .streamlit/secrets.toml
+.github/BLUEPRINT.mdnode_modules/.cache/

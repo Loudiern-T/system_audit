@@ -1,13 +1,6 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # DynaStasie — Streamlit configuration
-# CHARTE GRAPHIQUE : toute couleur est définie ici et nulle part ailleurs.
-#
-# Palette "Deep Space" :
-#   Sky Blue  (Light)  #8ecae6  — texte principal sur fond sombre
-#   Blue Green         #219ebc  — accents secondaires
-#   Deep Space Blue    #023047  — fond principal
-#   Amber Flame        #ffb703  — boutons, liens, interactions primaires
-#   Tiger Orange       #fb8500  — alertes / emphase forte
+# Couleurs : src/styles.toml (lu par src/styles.py, pas par Streamlit)
 # ─────────────────────────────────────────────────────────────────────────────
 
 [theme]
@@ -15,17 +8,43 @@ primaryColor             = "#ffb703"   # Amber Flame — boutons, liens, sélect
 backgroundColor          = "#023047"   # Deep Space Blue — fond principal
 secondaryBackgroundColor = "#012535"   # variante sombre — sidebar, expanders, cards
 textColor                = "#8ecae6"   # Sky Blue Light — texte lisible sur fond sombre
-font                     = "sans serif" # base Streamlit ; surcharge Futura via CSS inject
+# Police — déclarée via [[theme.fontFaces]] ci-dessous (approche native Streamlit)
+font                     = "Satoshi"   # texte courant, labels, widgets
+headingFont              = "Satoshi"   # titres h1-h6
+baseFontWeight           = 300         # Satoshi Light — corps de texte
+# Poids des titres h1→h6 (Satoshi SemiBold pour les 3 premiers niveaux)
+headingFontWeights       = [600, 600, 600, 500, 400, 400]
+
+# ── Déclaration police auto-hébergée (Satoshi Variable) ───────────────────────
+# Fichiers dans src/app/static/fonts/ — servis à /app/static/fonts/<fichier>
+# ref : https://docs.streamlit.io/develop/concepts/configuration/theming-customize-fonts
+[[theme.fontFaces]]
+family = "Satoshi"
+url    = "app/static/fonts/Satoshi-Variable.woff2"
+weight = "300 900"
+style  = "normal"
+
+[[theme.fontFaces]]
+family = "Satoshi"
+url    = "app/static/fonts/Satoshi-Variable.woff"
+weight = "300 900"
+style  = "normal"
+
+[[theme.fontFaces]]
+family = "Satoshi"
+url    = "app/static/fonts/Satoshi-Variable.ttf"
+weight = "300 900"
+style  = "normal"
 
 [server]
 headless             = true
-address              = "0.0.0.0"   # bind sur toutes les interfaces (requis pour Docker)
+address              = "0.0.0.0"    # bind sur toutes les interfaces (requis pour Docker)
 port                 = 8501
-enableCORS           = false
 enableXsrfProtection = true
-# Sert le dossier static/ (résolu depuis src/app/ — répertoire du script)
+# Active le dossier static/ (résolu depuis src/app/ — répertoire du script)
 # Accessible via /app/static/<fichier> dans le navigateur
-staticFolderPath     = "static"
+# Requis pour [[theme.fontFaces]] avec url = "app/static/..."
+enableStaticServing  = true
 
 [browser]
 gatherUsageStats = false

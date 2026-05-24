@@ -61,7 +61,7 @@ def trigger_cascade_week(week_id: int) -> None:
 
         conn.execute(
             """UPDATE semaines_audit SET
-                deep_focus_min   = ?,
+                deep_focus_min    = ?,
                 nuits_bonne_recup = ?,
                 sessions_lecture  = ?,
                 sessions_sport    = ?,
@@ -71,11 +71,15 @@ def trigger_cascade_week(week_id: int) -> None:
             (df_min, habits["recup"], habits["lecture"], habits["sport"], habits["jeune"], week_id),
         )
 
-        friction_row = conn.execute(
-            "SELECT friction_total FROM v_friction_hebdo WHERE id = ?", (week_id,)
+        score_row = conn.execute(
+            "SELECT score_semaine, hrv_moy, hrv_moy_prev FROM v_score_semaine WHERE id = ?",
+            (week_id,),
         ).fetchone()
-        if friction_row:
+        if score_row:
+            hrv_delta: float | None = None
+            if score_row["hrv_moy"] is not None and score_row["hrv_moy_prev"] is not None:
+                hrv_delta = round(score_row["hrv_moy"] - score_row["hrv_moy_prev"], 1)
             conn.execute(
-                "UPDATE semaines_audit SET friction_score = ? WHERE id = ?",
-                (friction_row["friction_total"], week_id),
+                "UPDATE semaines_audit SET friction_score = ?, hrv_delta_s1 = ? WHERE id = ?",
+                (score_row["score_semaine"], hrv_delta, week_id),
             )

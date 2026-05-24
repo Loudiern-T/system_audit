@@ -8,17 +8,17 @@ Endpoints GET (boutons Notion plan gratuit via "Ouvrir une URL") :
 POST /sync-health-data avec header X-Webhook-Secret reste disponible
     pour une intégration future avec un forfait Notion Plus ou un webhook externe.
 """
+
 from __future__ import annotations
 
 import argparse
 import hashlib
 import hmac
 import json
-import os
 import sys
-import time
 import threading
-from datetime import datetime, timedelta
+import time
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -26,28 +26,14 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-try:
-    from dotenv import load_dotenv
-except ImportError:
-    def load_dotenv(dotenv_path=None):
-        path = Path(dotenv_path) if dotenv_path else Path(".env")
-        if not path.exists():
-            return False
-        for raw in path.read_text(encoding="utf-8").splitlines():
-            line = raw.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-        return True
-
-load_dotenv(ROOT_DIR / ".env")
+from src.config import get_secret
 
 _run_lock = threading.Lock()
 
 
 def _run_vigueur_bot() -> str:
     from bots.vigueur_bot import run as vigueur_run
+
     result = vigueur_run()
     metrics = result.get("metrics", {})
     return json.dumps(
@@ -67,6 +53,7 @@ def _run_vigueur_bot() -> str:
 def _run_logos_bot() -> str:
     """Fetch + store + push to Notion."""
     from bots.logos_bot import run as logos_run
+
     result = logos_run(push_to_notion=True)
     summary = result.get("summary", {})
     return json.dumps(
@@ -83,6 +70,7 @@ def _run_logos_bot() -> str:
 def _run_logos_fetch_only() -> str:
     """Fetch + store only, no Notion push (used by daily cron)."""
     from bots.logos_bot import run as logos_run
+
     result = logos_run(push_to_notion=False)
     summary = result.get("summary", {})
     adb_error = summary.get("adb_error")
@@ -100,6 +88,7 @@ def _run_logos_fetch_only() -> str:
 def _run_finance_notion() -> str:
     from core.finance_collector import display_all
     from core.notion_api import upsert_finance
+
     metrics = display_all()
     upsert_finance(metrics)
     return json.dumps(
@@ -114,7 +103,7 @@ def _run_finance_notion() -> str:
 
 
 def _verify_secret(request_secret: str | None) -> bool:
-    expected = os.getenv("WEBHOOK_SECRET", "")
+    expected = get_secret("webhook", "secret")
     if not expected:
         return True
     if not request_secret:
@@ -131,12 +120,12 @@ _STYLE = (
 )
 
 _HTML_BUSY = (
-    '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">'
-    "<title>Sync en cours</title></head><body>"
-    "<h2>&#9203; Sync d&eacute;j&agrave; en cours</h2>"
-    "<p>Un sync est d&eacute;j&agrave; actif. Patiente quelques instants puis ferme cette fen&ecirc;tre.</p>"
-    "</body></html>"
-).encode("utf-8")
+    b'<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">'
+    b"<title>Sync en cours</title></head><body>"
+    b"<h2>&#9203; Sync d&eacute;j&agrave; en cours</h2>"
+    b"<p>Un sync est d&eacute;j&agrave; actif. Patiente quelques instants puis ferme cette fen&ecirc;tre.</p>"
+    b"</body></html>"
+)
 
 _HTML_OK_VIGUEUR = (
     '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">'
@@ -146,7 +135,7 @@ _HTML_OK_VIGUEUR = (
     "La page Notion de cette semaine sera mise &agrave; jour dans quelques secondes.</p>"
     "<p><small>Tu peux fermer cet onglet.</small></p>"
     "</body></html>"
-).encode("utf-8")
+).encode()
 
 _HTML_OK_LOGOS = (
     '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">'
@@ -156,7 +145,7 @@ _HTML_OK_LOGOS = (
     "La page Notion de cette semaine sera mise &agrave; jour dans quelques secondes.</p>"
     "<p><small>Tu peux fermer cet onglet.</small></p>"
     "</body></html>"
-).encode("utf-8")
+).encode()
 
 
 _HTML_OK_FETCH = (
@@ -167,7 +156,7 @@ _HTML_OK_FETCH = (
     "Aucune mise &agrave; jour Notion — utilisez le bouton de sync pour cela.</p>"
     "<p><small>Tu peux fermer cet onglet.</small></p>"
     "</body></html>"
-).encode("utf-8")
+).encode()
 
 _HTML_OK_FINANCE = (
     '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">'
@@ -177,7 +166,7 @@ _HTML_OK_FINANCE = (
     "La page Notion de cette semaine sera mise &agrave; jour dans quelques secondes.</p>"
     "<p><small>Tu peux fermer cet onglet.</small></p>"
     "</body></html>"
-).encode("utf-8")
+).encode()
 
 _ROUTES_GET = {
     "/sync-health-data": (_HTML_OK_VIGUEUR, _run_vigueur_bot),
@@ -261,6 +250,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _refresh_finance(self) -> None:
         from core.finance_viz import main as viz_main
+
         viz_main()
         self._serve_finance()
 
@@ -293,6 +283,7 @@ def _screen_time_scheduler() -> None:
         sleep_seconds = 3600  # default: re-check in 1 h
         try:
             from core.screen_time_store import load_store
+
             store = load_store()
             last_fetched = store.get("last_fetched")
             if last_fetched is None:
@@ -302,13 +293,17 @@ def _screen_time_scheduler() -> None:
                 hours_since = (datetime.now() - last_dt).total_seconds() / 3600
 
             if hours_since >= 20:
-                print(f"[scheduler] {hours_since:.1f}h depuis le dernier fetch — collecte en cours…")
+                print(
+                    f"[scheduler] {hours_since:.1f}h depuis le dernier fetch — collecte en cours…"
+                )
                 result = json.loads(_run_logos_fetch_only())
                 if result.get("status") == "ok":
                     print("[scheduler] collecte terminée.")
                 else:
                     # ADB failed — back off 4 h to avoid hammering an unreachable device
-                    print(f"[scheduler] collecte échouée (ADB) — prochain essai dans 4 h. Erreur : {result.get('adb_error')}")
+                    print(
+                        f"[scheduler] collecte échouée (ADB) — prochain essai dans 4 h. Erreur : {result.get('adb_error')}"
+                    )
                     sleep_seconds = 4 * 3600
         except Exception as exc:
             print(f"[scheduler] erreur : {exc}")
@@ -319,13 +314,19 @@ def _screen_time_scheduler() -> None:
 
 def serve(host: str = "0.0.0.0", port: int = 8090) -> None:
     server = HTTPServer((host, port), _Handler)
-    secret_status = "activé" if os.getenv("WEBHOOK_SECRET") else "DÉSACTIVÉ (aucun WEBHOOK_SECRET dans .env)"
+    secret_status = (
+        "activé"
+        if get_secret("webhook", "secret")
+        else "DÉSACTIVÉ (aucun webhook.secret dans secrets.toml)"
+    )
     print(f"Webhook server démarré sur http://{host}:{port}")
-    print(f"  GET  /sync-health-data   — Intervals.icu → Notion (vigueur)")
-    print(f"  GET  /sync-screen-time   — Samsung ADB → store → Notion (logos)")
-    print(f"  GET  /fetch-screen-time  — Samsung ADB → store only (cron quotidien)")
+    print("  GET  /sync-health-data   — Intervals.icu → Notion (vigueur)")
+    print("  GET  /sync-screen-time   — Samsung ADB → store → Notion (logos)")
+    print("  GET  /fetch-screen-time  — Samsung ADB → store only (cron quotidien)")
     print(f"  POST /sync-health-data   — secret: {secret_status}")
-    threading.Thread(target=_screen_time_scheduler, daemon=True, name="screen-time-scheduler").start()
+    threading.Thread(
+        target=_screen_time_scheduler, daemon=True, name="screen-time-scheduler"
+    ).start()
     print("  Scheduler : collecte auto toutes les ~20h (rattrapage au démarrage si manqué)")
     try:
         server.serve_forever()

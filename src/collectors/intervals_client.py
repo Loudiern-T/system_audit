@@ -1,29 +1,12 @@
 from __future__ import annotations
 
-import os
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 import requests
 
-try:
-    from dotenv import load_dotenv
-except ImportError:
-    def load_dotenv(dotenv_path: Path | str | None = None) -> bool:
-        path = Path(dotenv_path) if dotenv_path else Path(".env")
-        if not path.exists():
-            return False
-        for raw_line in path.read_text(encoding="utf-8").splitlines():
-            line = raw_line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
-        return True
-
+from src.config import get_secret
 
 INTERVALS_API_BASE = "https://intervals.icu/api/v1"
-ROOT_DIR = Path(__file__).resolve().parents[1]
 
 
 class IntervalsAPIError(RuntimeError):
@@ -35,24 +18,14 @@ class IntervalsClient:
         self,
         athlete_id: str | None = None,
         api_key: str | None = None,
-        env_path: Path | None = None,
         timeout: float = 15.0,
     ) -> None:
-        load_dotenv(env_path or ROOT_DIR / ".env")
-        self.athlete_id = (
-            athlete_id
-            or os.getenv("INTERVALS_ATHLETE_ID")
-            or os.getenv("ATHLETE_ID")
-        )
-        resolved_key = (
-            api_key
-            or os.getenv("INTERVALS_API_KEY")
-            or os.getenv("API_KEY")
-        )
+        self.athlete_id = athlete_id or get_secret("intervals_icu", "athlete_id")
+        resolved_key = api_key or get_secret("intervals_icu", "api_key")
         if not self.athlete_id:
-            raise IntervalsAPIError("Missing env var: ATHLETE_ID or INTERVALS_ATHLETE_ID")
+            raise IntervalsAPIError("Missing secret: intervals_icu.athlete_id")
         if not resolved_key:
-            raise IntervalsAPIError("Missing env var: API_KEY or INTERVALS_API_KEY")
+            raise IntervalsAPIError("Missing secret: intervals_icu.api_key")
         # Intervals.icu HTTP Basic auth: username="API_KEY", password=<key>
         self._auth = ("API_KEY", resolved_key)
         self.timeout = timeout
@@ -68,7 +41,9 @@ class IntervalsClient:
         except requests.ConnectionError as exc:
             raise IntervalsAPIError(f"Connection error reaching Intervals.icu: {exc}") from exc
         except requests.Timeout as exc:
-            raise IntervalsAPIError(f"Timeout reaching Intervals.icu after {self.timeout}s") from exc
+            raise IntervalsAPIError(
+                f"Timeout reaching Intervals.icu after {self.timeout}s"
+            ) from exc
         try:
             response.raise_for_status()
         except requests.HTTPError as exc:
@@ -115,14 +90,10 @@ class IntervalsClient:
         entries = self.get_wellness(lookback_days=21)
 
         # Index entries by date string, keep only those with CTL data
-        by_date: dict[str, dict] = {
-            e["id"]: e for e in entries if e.get("ctl") is not None
-        }
+        by_date: dict[str, dict] = {e["id"]: e for e in entries if e.get("ctl") is not None}
 
         if not by_date:
-            raise IntervalsAPIError(
-                "No wellness entries with CTL data found in the last 21 days."
-            )
+            raise IntervalsAPIError("No wellness entries with CTL data found in the last 21 days.")
 
         latest_date_str = max(by_date)
         latest = by_date[latest_date_str]
@@ -145,11 +116,56 @@ class IntervalsClient:
         vo2max_raw = latest.get("vo2max") or self._get_athlete_vo2max()
         vo2max = round(float(vo2max_raw), 2) if vo2max_raw is not None else None
 
+        hrv_raw = latest.get("hrv")
+        rhr_raw = latest.get("rhr")
+        sleep_raw = latest.get("sleep")
+        hrv = round(float(hrv_raw), 1) if hrv_raw is not None else None
+        rhr = round(float(rhr_raw), 1) if rhr_raw is not None else None
+        sleep_min = round(float(sleep_raw), 1) if sleep_raw is not None else None
+
         return {
             "ctl": ctl,
             "atl": atl,
             "tsb": tsb,
             "ctl_delta": ctl_delta,
             "vo2max": vo2max,
+            "hrv": hrv,
+            "rhr": rhr,
+            "sleep_min": sleep_min,
             "source_date": latest_date_str,
         }
+
+    def get_activities(
+        self,
+        oldest: str | None = None,
+        newest: str | None = None,
+        lookback_days: int = 180,
+    ) -> list[dict]:
+        """Return activities list with distance, moving_time and icu_training_load."""
+        today = datetime.now(timezone.utc).date()
+        params = {
+            "oldest": oldest or (today - timedelta(days=lookback_days)).isoformat(),
+            "newest": newest or today.isoformat(),
+        }
+        result = self._get(f"/athlete/{self.athlete_id}/activities", params=params)
+        if not isinstance(result, list):
+            raise IntervalsAPIError(f"Unexpected activities response: {type(result)}")
+        return result
+
+    def get_recovery_7d(self) -> list[dict]:
+        """Last 7 days of HRV, RHR and sleep from wellness."""
+        entries = self.get_wellness(lookback_days=7)
+        result = []
+        for e in entries:
+            hrv_raw = e.get("hrv")
+            rhr_raw = e.get("rhr")
+            sleep_raw = e.get("sleep")
+            result.append(
+                {
+                    "date": e.get("id"),
+                    "hrv": round(float(hrv_raw), 1) if hrv_raw is not None else None,
+                    "rhr": round(float(rhr_raw), 1) if rhr_raw is not None else None,
+                    "sleep_min": round(float(sleep_raw), 1) if sleep_raw is not None else None,
+                }
+            )
+        return sorted(result, key=lambda x: x["date"] or "")

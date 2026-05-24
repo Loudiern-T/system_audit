@@ -10,20 +10,18 @@ if str(ROOT_DIR) not in sys.path:
 
 import streamlit as st
 
-from src.database.connection import db_session, init_db
 from src.app import components
-from src.app.views import dashboard, finance, focus_habits, vigueur
+from src.app.views import dashboard, forge, logos, resonance, systeme, vigueur
+from src.database.connection import db_session, init_db
 
 st.set_page_config(
     page_title="DynaStasie",
-    page_icon="🦅",
+    page_icon=":material/hub:",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# Injecte Futura® et la charte graphique (appelé avant tout rendu)
 components.inject_theme()
-
 init_db()
 
 today = datetime.date.today().isoformat()
@@ -37,24 +35,38 @@ with db_session() as conn:
 
 cw = dict(current_week) if current_week else None
 
+pg = st.navigation(
+    [
+        st.Page(
+            lambda: dashboard.render(cw),
+            title="Journal de Bord",
+            icon=":material/home:",
+            default=True,
+            url_path="hub",
+        ),
+        st.Page(
+            lambda: forge.render(cw),
+            title="Forge",
+            icon=":material/construction:",
+            url_path="forge",
+        ),
+        st.Page(
+            lambda: logos.render(cw), title="Logos", icon=":material/school:", url_path="logos"
+        ),
+        st.Page(
+            vigueur.render, title="Vigueur", icon=":material/directions_run:", url_path="vigueur"
+        ),
+        st.Page(
+            lambda: resonance.render(cw),
+            title="Résonnance",
+            icon=":material/edit_note:",
+            url_path="resonance",
+        ),
+        st.Page(systeme.render, title="Systeme", icon=":material/settings:", url_path="systeme"),
+    ],
+    position="sidebar",
+)
+
 components.render_sidebar(cw)
 
-# ── Onglets principaux (Le Pentagone) ─────────────────────────────────────────
-tab_hub, tab_focus, tab_vigueur, tab_finance = st.tabs([
-    "🏛️ Hub (Pentagone)",
-    "⏱️ Focus & Habitudes",
-    "🏃 Vigueur",
-    "📈 Finance",
-])
-
-with tab_hub:
-    dashboard.render(cw)
-
-with tab_focus:
-    focus_habits.render(cw)
-
-with tab_vigueur:
-    vigueur.render()
-
-with tab_finance:
-    finance.render()
+pg.run()

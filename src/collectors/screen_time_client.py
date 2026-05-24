@@ -3,30 +3,16 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
-try:
-    from dotenv import load_dotenv
-except ImportError:
-    def load_dotenv(path=None):
-        p = Path(path) if path else Path(".env")
-        if not p.exists():
-            return False
-        for raw in p.read_text(encoding="utf-8").splitlines():
-            line = raw.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            k, v = line.split("=", 1)
-            os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-        return True
+from src.config import get_secret
 
+# ADB stocke ses clés RSA dans $HOME/.android — on force HOME pour que le
+# daemon ne tente pas de créer un chemin invalide si la variable est absente.
+_ADB_ENV = {**os.environ, "HOME": str(Path.home())}
 
-ROOT_DIR = Path(__file__).resolve().parents[1]
-
-_EVENT_RE = re.compile(
-    r'time="(?P<ts>[^"]+)" type=(?P<type>\S+) package=(?P<pkg>\S+)'
-)
+_EVENT_RE = re.compile(r'time="(?P<ts>[^"]+)" type=(?P<type>\S+) package=(?P<pkg>\S+)')
 
 # Human-readable names for well-known package IDs
 KNOWN_APPS: dict[str, str] = {
@@ -105,12 +91,11 @@ def _resolve_app_name(package: str) -> str:
 
 
 class AdbClient:
-    def __init__(self, host: str | None = None, port: int = 5555, env_path: Path | None = None) -> None:
-        load_dotenv(env_path or ROOT_DIR / ".env")
-        self.host = host or os.getenv("SAMSUNG_ADB_HOST")
+    def __init__(self, host: str | None = None, port: int | None = 5555) -> None:
+        self.host = host or get_secret("samsung", "adb_host")
         if not self.host:
             raise RuntimeError(
-                "IP du Samsung introuvable — définir SAMSUNG_ADB_HOST dans .env "
+                "IP du Samsung introuvable — définir samsung.adb_host dans secrets.toml "
                 "ou passer host= en paramètre."
             )
         self.port = port
@@ -120,14 +105,17 @@ class AdbClient:
         try:
             result = subprocess.run(
                 ["adb", "connect", self.target],
-                capture_output=True, text=True, timeout=8,
+                capture_output=True,
+                text=True,
+                timeout=8,
+                env=_ADB_ENV,
             )
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as exc:
             raise RuntimeError(
                 f"ADB connect vers {self.target} a expiré (8s) — "
                 "vérifier que le Samsung est sur le même réseau WiFi et que "
                 "le débogage WiFi ADB est activé (Paramètres → Options développeur)."
-            )
+            ) from exc
         output = (result.stdout + result.stderr).lower()
         if "connected" not in output and "already" not in output:
             raise RuntimeError(
@@ -138,7 +126,10 @@ class AdbClient:
     def shell(self, command: str, timeout: int = 60) -> str:
         result = subprocess.run(
             ["adb", "-s", self.target, "shell", command],
-            capture_output=True, text=True, timeout=timeout,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            env=_ADB_ENV,
         )
         if result.returncode != 0:
             raise RuntimeError(f"ADB shell a échoué : {result.stderr.strip()}")
@@ -211,13 +202,15 @@ def _maybe_add(
     dur = (end - start).total_seconds()
     if dur < _MIN_SESSION_SECONDS:
         return
-    sessions.append({
-        "package": pkg,
-        "name": _resolve_app_name(pkg),
-        "start": start.strftime("%Y-%m-%dT%H:%M:%S"),
-        "end": end.strftime("%Y-%m-%dT%H:%M:%S"),
-        "duration_seconds": round(dur, 1),
-    })
+    sessions.append(
+        {
+            "package": pkg,
+            "name": _resolve_app_name(pkg),
+            "start": start.strftime("%Y-%m-%dT%H:%M:%S"),
+            "end": end.strftime("%Y-%m-%dT%H:%M:%S"),
+            "duration_seconds": round(dur, 1),
+        }
+    )
 
 
 def get_screen_time_summary(

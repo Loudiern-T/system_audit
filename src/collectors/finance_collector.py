@@ -11,6 +11,7 @@ Usage :
     python3 -m core.finance_collector
     python3 -m core.finance_collector --month 2026-05
 """
+
 from __future__ import annotations
 
 import argparse
@@ -20,19 +21,19 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import NamedTuple
 
-ROOT_DIR = Path(__file__).resolve().parents[1]
+ROOT_DIR = Path(__file__).resolve().parents[2]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 try:
     import yaml
 except ImportError:
-    raise SystemExit("pyyaml manquant — pip install pyyaml")
+    raise SystemExit("pyyaml manquant — pip install pyyaml") from None
 
 try:
     import openpyxl
 except ImportError:
-    raise SystemExit("openpyxl manquant — pip install openpyxl")
+    raise SystemExit("openpyxl manquant — pip install openpyxl") from None
 
 INBOX = ROOT_DIR / "data" / "inbox"
 CATEGORIES_FILE = ROOT_DIR / "data" / "categories.yaml"
@@ -43,15 +44,17 @@ _DOUBLE = "═" * 54
 
 # ── Types ──────────────────────────────────────────────────────────────────────
 
+
 class Transaction(NamedTuple):
     date_op: date
     libelle: str
-    montant: float          # positif = crédit, négatif = débit
-    source: str             # "cmb", "revolut", "fortuneo"
+    montant: float  # positif = crédit, négatif = débit
+    source: str  # "cmb", "revolut", "fortuneo"
     categorie: str = "non_categorise"
 
 
 # ── Catégorisation ─────────────────────────────────────────────────────────────
+
 
 def _load_categories() -> dict[str, list[str]]:
     if not CATEGORIES_FILE.exists():
@@ -70,6 +73,7 @@ def _categorise(libelle: str, rules: dict[str, list[str]]) -> str:
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
+
 
 def _parse_float_fr(s: str) -> float:
     """Parse '1 234,56' ou '1234.56' → float."""
@@ -92,6 +96,7 @@ def _load_yaml(path: Path) -> dict:
 
 
 # ── Parseur CMB ────────────────────────────────────────────────────────────────
+
 
 def _parse_cmb_csv(path: Path, rules: dict) -> list[Transaction]:
     txs: list[Transaction] = []
@@ -143,6 +148,7 @@ def load_cmb(month: str | None = None) -> dict:
 
 
 # ── Parseur Fortuneo ───────────────────────────────────────────────────────────
+
 
 def _parse_fortuneo_csv(path: Path, rules: dict) -> list[Transaction]:
     txs: list[Transaction] = []
@@ -200,7 +206,12 @@ _REVOLUT_CATS = {
     "revenus": ["Top-up by", "Payment from", "Salary"],
     "variables": ["Card Payment", "Google Pay"],
     "epargne_investissement": ["To EUR Compte d", "To pocket EUR", "To Savings"],
-    "virements_internes_revolut": ["From pocket", "From Savings", "From EUR Compte", "Pocket Withdrawal"],
+    "virements_internes_revolut": [
+        "From pocket",
+        "From Savings",
+        "From EUR Compte",
+        "Pocket Withdrawal",
+    ],
 }
 
 
@@ -277,6 +288,7 @@ def load_revolut(month: str | None = None) -> dict:
 
 # ── Parseur Linxea XLSX ────────────────────────────────────────────────────────
 
+
 def load_linxea() -> dict:
     linxea_dir = INBOX / "linxea"
     xlsx_files = list(linxea_dir.glob("*.xlsx"))
@@ -294,37 +306,38 @@ def load_linxea() -> dict:
             continue  # header
         if not any(row):
             continue
-        placement    = str(row[0] or "")
-        produit      = str(row[4] or "")
-        categorie    = str(row[5] or "")
-        sous_cat     = str(row[6] or "")
-        nom_support  = str(row[7] or "")
-        nb_parts     = float(row[9] or 0)
-        cotation     = float(row[10] or 0)
-        date_cot     = str(row[11] or "")
-        valeur       = float(row[12] or 0)
-        pv           = float(row[13] or 0)
-        perf_ytd     = str(row[15] or "")
+        categorie = str(row[5] or "")
+        sous_cat = str(row[6] or "")
+        nom_support = str(row[7] or "")
+        nb_parts = float(row[9] or 0)
+        cotation = float(row[10] or 0)
+        date_cot = str(row[11] or "")
+        valeur = float(row[12] or 0)
+        pv = float(row[13] or 0)
+        perf_ytd = str(row[15] or "")
 
         if date_cot and date_cot not in ("01/01/0001", ""):
             date_export = date_cot
 
-        lignes.append({
-            "categorie": categorie,
-            "sous_cat": sous_cat,
-            "support": nom_support,
-            "parts": nb_parts,
-            "cotation": cotation,
-            "valeur": valeur,
-            "plus_value": pv,
-            "perf_ytd": perf_ytd,
-        })
+        lignes.append(
+            {
+                "categorie": categorie,
+                "sous_cat": sous_cat,
+                "support": nom_support,
+                "parts": nb_parts,
+                "cotation": cotation,
+                "valeur": valeur,
+                "plus_value": pv,
+                "perf_ytd": perf_ytd,
+            }
+        )
 
-    total = sum(l["valeur"] for l in lignes)
+    total = sum(ligne["valeur"] for ligne in lignes)
     return {"total": total, "lignes": lignes, "date": date_export}
 
 
 # ── Filtre mensuel ─────────────────────────────────────────────────────────────
+
 
 def _filter_month(txs: list[Transaction], month: str | None) -> list[Transaction]:
     if month:
@@ -338,13 +351,13 @@ def _filter_month(txs: list[Transaction], month: str | None) -> list[Transaction
 # ── Affichage ──────────────────────────────────────────────────────────────────
 
 _CATS_FR = {
-    "revenus":                    "Revenus",
-    "fixes":                      "Dépenses fixes",
-    "variables":                  "Dépenses variables",
-    "epargne_investissement":     "Épargne / Investissement",
-    "virements_internes":         "Virements internes (famille)",
+    "revenus": "Revenus",
+    "fixes": "Dépenses fixes",
+    "variables": "Dépenses variables",
+    "epargne_investissement": "Épargne / Investissement",
+    "virements_internes": "Virements internes (famille)",
     "virements_internes_revolut": "Virements Revolut → Pockets",
-    "non_categorise":             "Non catégorisé",
+    "non_categorise": "Non catégorisé",
 }
 
 
@@ -355,10 +368,10 @@ def _fmt(v: float, sign: bool = True) -> str:
 
 def display_all(month: str | None = None) -> dict:
     mois_label = month or date.today().strftime("%Y-%m")
-    cmb      = load_cmb(month)
+    cmb = load_cmb(month)
     fortuneo = load_fortuneo(month)
-    revolut  = load_revolut(month)
-    linxea   = load_linxea()
+    revolut = load_revolut(month)
+    linxea = load_linxea()
 
     # ── Net Worth ──────────────────────────────────────────────────────────────
     net_worth = cmb["total"] + fortuneo["valeur_liquidative"] + revolut["total"] + linxea["total"]
@@ -378,8 +391,10 @@ def display_all(month: str | None = None) -> dict:
     print(f"    {'Total CMB':<30} {cmb['total']:>9.2f} €")
 
     # Revolut
-    print(f"\n  Revolut  (au {list(revolut['balances'].values())[0][1] if revolut['balances'] else '?'})")
-    for prod, (bal, d) in revolut["balances"].items():
+    print(
+        f"\n  Revolut  (au {list(revolut['balances'].values())[0][1] if revolut['balances'] else '?'})"
+    )
+    for prod, (bal, _) in revolut["balances"].items():
         label = _REVOLUT_PRODUCTS_FR.get(prod, prod)
         print(f"    {label:<30} {bal:>9.2f} €")
     print(f"    {'Total Revolut':<30} {revolut['total']:>9.2f} €")
@@ -387,14 +402,16 @@ def display_all(month: str | None = None) -> dict:
     # Fortuneo PEA
     print(f"\n  PEA Fortuneo  (au {fortuneo['date']})")
     if fortuneo["valeur_liquidative"] == 0.0:
-        print(f"    ⚠️  Valeur liquidative à renseigner dans fortuneo/soldes.yaml")
+        print("    ⚠️  Valeur liquidative à renseigner dans fortuneo/soldes.yaml")
     else:
         print(f"    {'PEA — valeur liquidative':<30} {fortuneo['valeur_liquidative']:>9.2f} €")
 
     # Linxea AV
     print(f"\n  Linxea AV  (au {linxea['date']})")
-    for l in linxea["lignes"]:
-        print(f"    {l['support'][:36]:<36}  {l['valeur']:>7.2f} €  PV {l['plus_value']:+.2f} €  {l['perf_ytd']}")
+    for ligne in linxea["lignes"]:
+        print(
+            f"    {ligne['support'][:36]:<36}  {ligne['valeur']:>7.2f} €  PV {ligne['plus_value']:+.2f} €  {ligne['perf_ytd']}"
+        )
     print(f"    {'Total AV':<30} {linxea['total']:>9.2f} €")
 
     print(f"\n{_SEP}")
@@ -412,14 +429,21 @@ def display_all(month: str | None = None) -> dict:
             by_cat.setdefault(tx.categorie, []).append(tx)
 
         totaux: dict[str, float] = {}
-        for cat_key in ["revenus", "fixes", "variables", "epargne_investissement", "virements_internes", "virements_internes_revolut", "non_categorise"]:
+        for cat_key in [
+            "revenus",
+            "fixes",
+            "variables",
+            "epargne_investissement",
+            "virements_internes",
+            "virements_internes_revolut",
+            "non_categorise",
+        ]:
             txs_cat = by_cat.get(cat_key, [])
             if not txs_cat:
                 continue
             total_cat = sum(t.montant for t in txs_cat)
             totaux[cat_key] = total_cat
             label = _CATS_FR.get(cat_key, cat_key)
-            src_tag = ""
             print(f"\n  {label}  {_fmt(total_cat)}")
             for tx in sorted(txs_cat, key=lambda t: abs(t.montant), reverse=True):
                 src = tx.source.split(":")[0].upper()
@@ -429,10 +453,7 @@ def display_all(month: str | None = None) -> dict:
         # Sorties réelles = tout sauf revenus et mouvements internes Revolut
         _internes = {"virements_internes_revolut", "epargne_investissement"}
         flux_entrant = totaux.get("revenus", 0.0)
-        flux_sortant_reel = sum(
-            v for k, v in totaux.items()
-            if k not in {"revenus"} | _internes
-        )
+        flux_sortant_reel = sum(v for k, v in totaux.items() if k not in {"revenus"} | _internes)
         flux_alloue = sum(totaux.get(k, 0.0) for k in _internes)
         print(f"\n{_SEP}")
         print(f"  Revenus                          {_fmt(flux_entrant)}")
@@ -450,7 +471,9 @@ def display_all(month: str | None = None) -> dict:
         "revenus_mois": sum(t.montant for t in all_txs_mois if t.categorie == "revenus"),
         "fixes_mois": sum(t.montant for t in all_txs_mois if t.categorie == "fixes"),
         "variables_mois": sum(t.montant for t in all_txs_mois if t.categorie == "variables"),
-        "epargne_mois": sum(t.montant for t in all_txs_mois if t.categorie == "epargne_investissement"),
+        "epargne_mois": sum(
+            t.montant for t in all_txs_mois if t.categorie == "epargne_investissement"
+        ),
     }
 
 

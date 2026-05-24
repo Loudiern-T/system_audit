@@ -42,7 +42,8 @@ CREATE TABLE IF NOT EXISTS semaines_audit (
     sessions_lecture        INTEGER,
     sessions_sport          INTEGER,
     sessions_jeune          INTEGER,
-    friction_score          REAL,
+    friction_score          REAL,   -- score semaine 0-100 (100=parfait)
+    hrv_delta_s1            REAL,   -- delta HRV médiane vs semaine précédente
     alertes_json            TEXT,
 
     -- META
@@ -150,6 +151,10 @@ CREATE TABLE IF NOT EXISTS vigueur_entries (
     vo2max          REAL,
     distance_km     REAL,
     moving_time_min REAL,
+    hrv             REAL,
+    rhr             REAL,
+    sleep_min       REAL,
+    steps           INTEGER,
     source          TEXT    NOT NULL DEFAULT 'intervals.icu',
     fetched_at      TEXT    NOT NULL DEFAULT (datetime('now'))
 );
@@ -320,6 +325,35 @@ CREATE TABLE IF NOT EXISTS cours_utc (
 );
 
 -- ─────────────────────────────────────────────────────────────────
+-- AUDIT NARRATIF — Template hebdo Sections II–VI
+-- ─────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS audit_narrative (
+    id                   INTEGER PRIMARY KEY,
+    semaine_id           INTEGER NOT NULL UNIQUE REFERENCES semaines_audit(id),
+    -- II — ÉTAT DU SYSTÈME (STASIE)
+    jauge_energie        INTEGER CHECK (jauge_energie BETWEEN 1 AND 10),
+    alerte_rouge         INTEGER NOT NULL DEFAULT 0,  -- 0=NON, 1=OUI
+    correction_immediate TEXT,
+    -- III — PENTAGONE (réflexions par pilier)
+    pentagone_vigueur    TEXT,   -- Force / Endurance / FMIR / Santé
+    pentagone_logos      TEXT,   -- GPA / Veille / Huberman
+    pentagone_forge      TEXT,   -- Orchestration / Nano-Sentry / Winnove
+    pentagone_resonance  TEXT,   -- Service invisible / Relations / Mémoire
+    pentagone_systeme    TEXT,   -- Capture & Planification / Audit habits
+    -- IV — L'OMBRE (Anti-Soi)
+    ombre_mediocrite     TEXT,   -- Tâche critique reportée ?
+    ombre_consommateur   TEXT,   -- Écran créatif ou passif ?
+    ombre_menteur        TEXT,   -- Intégrité du journal ?
+    -- V — ALIGNEMENT
+    alignement_fmir      TEXT,   -- Statut dossier CIRFA / FMIR
+    -- VI — PLAN DE BATAILLE
+    plan_priorite_unique TEXT,   -- The One Thing
+    plan_ajustement_algo TEXT,   -- Ajustement friction S passée
+    created_at           TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at           TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ─────────────────────────────────────────────────────────────────
 -- RÉSONNANCE
 -- ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS feedback_hebdo (
@@ -346,47 +380,118 @@ CREATE TABLE IF NOT EXISTS logs_coup_dur (
 -- ─────────────────────────────────────────────────────────────────
 -- VUES SQL — Query Layer (équivalent formules Notion)
 -- ─────────────────────────────────────────────────────────────────
-CREATE VIEW IF NOT EXISTS v_friction_hebdo AS
+-- Score semaine 0-100 (100 = semaine parfaite, 9 critères équipondérés)
+-- Remplace v_friction_hebdo (ancienne échelle 0-8 pénalités)
+DROP VIEW IF EXISTS v_friction_hebdo;
+DROP VIEW IF EXISTS v_score_semaine;
+CREATE VIEW v_score_semaine AS
+WITH
+week_habits AS (
+    SELECT
+        semaine_id,
+        COALESCE(SUM(lecture_10min),      0) AS lectures,
+        COALESCE(SUM(sport_marche_45min), 0) AS seances
+    FROM habitude_logs
+    GROUP BY semaine_id
+),
+week_vigueur AS (
+    SELECT
+        sa.id                                       AS semaine_id,
+        COALESCE(SUM(ve.moving_time_min), 0)        AS entrainement_min,
+        COALESCE(SUM(ve.steps),           0)        AS pas_total,
+        AVG(ve.sleep_min)                           AS sleep_moy,
+        AVG(ve.hrv)                                 AS hrv_moy
+    FROM semaines_audit sa
+    LEFT JOIN vigueur_entries ve
+        ON ve.date_entry >= sa.week_start
+        AND ve.date_entry < date(sa.week_start, '+7 days')
+    GROUP BY sa.id
+),
+prev_vigueur AS (
+    SELECT
+        sa.id       AS semaine_id,
+        AVG(ve.hrv) AS hrv_moy_prev
+    FROM semaines_audit sa
+    LEFT JOIN vigueur_entries ve
+        ON ve.date_entry >= date(sa.week_start, '-7 days')
+        AND ve.date_entry <  sa.week_start
+    GROUP BY sa.id
+),
+week_ecran AS (
+    -- Brawl Stars + Snapchat uniquement, seuil 210 min/semaine
+    SELECT
+        sa.id AS semaine_id,
+        ROUND(COALESCE(SUM(ss.duration_seconds), 0) / 60.0, 1) AS screen_distraction_min
+    FROM semaines_audit sa
+    LEFT JOIN screen_sessions ss
+        ON substr(ss.session_start, 1, 10) >= sa.week_start
+        AND substr(ss.session_start, 1, 10) < date(sa.week_start, '+7 days')
+        AND ss.package IN ('com.supercell.brawlstars', 'com.snapchat.android')
+    GROUP BY sa.id
+)
 SELECT
     sa.id,
     sa.week_start,
-    CASE WHEN COALESCE(sa.tsb, 0) < -15 THEN 2
-         WHEN COALESCE(sa.tsb, 0) < 0   THEN 1
-         ELSE 0 END                                   AS friction_tsb,
-    CASE WHEN COALESCE(sa.deep_focus_min, 0) < 180 THEN 2
-         WHEN COALESCE(sa.deep_focus_min, 0) < 300 THEN 1
-         ELSE 0 END                                   AS friction_focus,
-    CASE WHEN COALESCE(sa.sessions_sport, 0) < 3 THEN 2
-         WHEN COALESCE(sa.sessions_sport, 0) < 4 THEN 1
-         ELSE 0 END                                   AS friction_sport,
-    CASE WHEN COALESCE(sa.screen_time_min, 0) > 300 THEN 2
-         WHEN COALESCE(sa.screen_time_min, 0) > 210 THEN 1
-         ELSE 0 END                                   AS friction_ecran,
-    (CASE WHEN COALESCE(sa.tsb, 0) < -15 THEN 2
-          WHEN COALESCE(sa.tsb, 0) < 0   THEN 1
-          ELSE 0 END
-   + CASE WHEN COALESCE(sa.deep_focus_min, 0) < 180 THEN 2
-          WHEN COALESCE(sa.deep_focus_min, 0) < 300 THEN 1
-          ELSE 0 END
-   + CASE WHEN COALESCE(sa.sessions_sport, 0) < 3 THEN 2
-          WHEN COALESCE(sa.sessions_sport, 0) < 4 THEN 1
-          ELSE 0 END
-   + CASE WHEN COALESCE(sa.screen_time_min, 0) > 300 THEN 2
-          WHEN COALESCE(sa.screen_time_min, 0) > 210 THEN 1
-          ELSE 0 END)                                 AS friction_total
-FROM semaines_audit sa;
+    -- métriques brutes (utiles pour l'affichage)
+    COALESCE(wh.lectures,              0) AS lectures,
+    COALESCE(wh.seances,               0) AS seances,
+    COALESCE(sa.deep_focus_min,        0) AS deep_focus_min,
+    COALESCE(wv.entrainement_min,      0) AS entrainement_min,
+    COALESCE(wv.pas_total,             0) AS pas_total,
+    COALESCE(we.screen_distraction_min,0) AS screen_distraction_min,
+    sa.ctl_delta,
+    wv.sleep_moy,
+    wv.hrv_moy,
+    pv.hrv_moy_prev,
+    sa.social,
+    -- seuils binaires (1 = critère validé)
+    CASE WHEN COALESCE(wh.lectures, 0) > 6                                              THEN 1 ELSE 0 END AS ok_lecture,
+    CASE WHEN COALESCE(wh.seances,  0) >= 6                                             THEN 1 ELSE 0 END AS ok_seances,
+    CASE WHEN sa.social = 'Connecté/Ressourcé'                                          THEN 1 ELSE 0 END AS ok_social,
+    CASE WHEN COALESCE(sa.deep_focus_min,   0) > 630                                    THEN 1 ELSE 0 END AS ok_deep_focus,
+    CASE WHEN COALESCE(wv.entrainement_min, 0) >= 420                                   THEN 1 ELSE 0 END AS ok_entrainement,
+    CASE WHEN COALESCE(wv.pas_total,        0) >= 70000                                 THEN 1 ELSE 0 END AS ok_pas,
+    CASE WHEN COALESCE(we.screen_distraction_min, 0) <= 210                             THEN 1 ELSE 0 END AS ok_ecran,
+    CASE WHEN COALESCE(sa.ctl_delta, 0) > 0                                             THEN 1 ELSE 0 END AS ok_ctl_delta,
+    CASE WHEN COALESCE(wv.sleep_moy, 0) >= 450
+             AND (pv.hrv_moy_prev IS NULL
+                  OR COALESCE(wv.hrv_moy, 0) > COALESCE(pv.hrv_moy_prev, 0))           THEN 1 ELSE 0 END AS ok_sommeil_hrv,
+    -- score final 0-100
+    ROUND(100.0 * (
+        CASE WHEN COALESCE(wh.lectures, 0) > 6                                          THEN 1 ELSE 0 END +
+        CASE WHEN COALESCE(wh.seances,  0) >= 6                                         THEN 1 ELSE 0 END +
+        CASE WHEN sa.social = 'Connecté/Ressourcé'                                      THEN 1 ELSE 0 END +
+        CASE WHEN COALESCE(sa.deep_focus_min,   0) > 630                                THEN 1 ELSE 0 END +
+        CASE WHEN COALESCE(wv.entrainement_min, 0) >= 420                               THEN 1 ELSE 0 END +
+        CASE WHEN COALESCE(wv.pas_total,        0) >= 70000                             THEN 1 ELSE 0 END +
+        CASE WHEN COALESCE(we.screen_distraction_min, 0) <= 210                         THEN 1 ELSE 0 END +
+        CASE WHEN COALESCE(sa.ctl_delta, 0) > 0                                         THEN 1 ELSE 0 END +
+        CASE WHEN COALESCE(wv.sleep_moy, 0) >= 450
+                 AND (pv.hrv_moy_prev IS NULL
+                      OR COALESCE(wv.hrv_moy, 0) > COALESCE(pv.hrv_moy_prev, 0))       THEN 1 ELSE 0 END
+    ) / 9.0, 1) AS score_semaine
+FROM semaines_audit sa
+LEFT JOIN week_habits  wh ON wh.semaine_id = sa.id
+LEFT JOIN week_vigueur wv ON wv.semaine_id = sa.id
+LEFT JOIN prev_vigueur pv ON pv.semaine_id = sa.id
+LEFT JOIN week_ecran   we ON we.semaine_id = sa.id;
 
-CREATE VIEW IF NOT EXISTS v_vigueur_hebdo AS
+DROP VIEW IF EXISTS v_vigueur_hebdo;
+CREATE VIEW v_vigueur_hebdo AS
 SELECT
     sa.id,
     sa.week_start,
     sa.week_label,
-    AVG(ve.ctl)          AS ctl_moy,
-    AVG(ve.atl)          AS atl_moy,
-    AVG(ve.tsb)          AS tsb_moy,
-    SUM(ve.tss)          AS tss_total,
-    MAX(ve.vo2max)       AS vo2max,
-    SUM(ve.distance_km)  AS distance_km,
+    AVG(ve.ctl)              AS ctl_moy,
+    AVG(ve.atl)              AS atl_moy,
+    AVG(ve.tsb)              AS tsb_moy,
+    SUM(ve.tss)              AS tss_total,
+    MAX(ve.vo2max)           AS vo2max,
+    SUM(ve.distance_km)      AS distance_km,
+    SUM(ve.moving_time_min)  AS moving_time_min,
+    AVG(ve.hrv)              AS hrv_moy,
+    AVG(ve.rhr)              AS rhr_moy,
+    AVG(ve.sleep_min)        AS sleep_moy,
     sa.screen_time_min,
     sa.deep_focus_min
 FROM semaines_audit sa
@@ -395,6 +500,98 @@ LEFT JOIN vigueur_entries ve
     AND ve.date_entry < date(sa.week_start, '+7 days')
 GROUP BY sa.id
 ORDER BY sa.week_start DESC;
+
+-- ─────────────────────────────────────────────────────────────────
+-- POWENS — Open Banking tokens (chiffrés Fernet en production)
+-- ─────────────────────────────────────────────────────────────────
+-- ─────────────────────────────────────────────────────────────────
+-- CALENDRIER — Événements importés (ICS / CSV)
+-- ─────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS evenements_calendrier (
+    id          INTEGER PRIMARY KEY,
+    titre       TEXT    NOT NULL,
+    date_debut  TEXT    NOT NULL,  -- ISO "2026-06-01"
+    date_fin    TEXT,
+    source      TEXT    NOT NULL DEFAULT 'import'
+                        CHECK (source IN ('ics','csv','manual')),
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(titre, date_debut, source)
+);
+CREATE INDEX IF NOT EXISTS idx_events_cal_date ON evenements_calendrier(date_debut);
+
+-- ─────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS powens_credentials (
+    id              INTEGER PRIMARY KEY,
+    access_token    TEXT    NOT NULL,  -- chiffré Fernet en prod, brut en sandbox
+    connection_ids  TEXT    NOT NULL DEFAULT '[]',  -- JSON array des id_connection Powens
+    expires_at      TEXT,
+    last_sync       TEXT,
+    created_at      TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ─────────────────────────────────────────────────────────────────
+-- RÉSONNANCE — Audits trimestriel & annuel
+-- ─────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS audit_trimestriel (
+    id                  INTEGER PRIMARY KEY,
+    saison              TEXT    NOT NULL
+                         CHECK (saison IN ('Hiver','Printemps','Été','Automne')),
+    annee               INTEGER NOT NULL,
+    p1_accomplissements TEXT,
+    p1_burnout          TEXT,
+    p1_energie          TEXT,
+    p2_direction        TEXT,
+    p2_piliers          TEXT,
+    p2_intentions       TEXT,
+    p3_concretisation   TEXT,
+    p3_frictions        TEXT,
+    p3_echelle          TEXT,
+    p4_solutions        TEXT,
+    p4_non_negotiable   TEXT,
+    created_at          TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at          TEXT    NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(saison, annee)
+);
+
+CREATE TABLE IF NOT EXISTS audit_annuel (
+    id          INTEGER PRIMARY KEY,
+    annee       INTEGER NOT NULL UNIQUE,
+    date_audit  TEXT,
+    theme1      TEXT,
+    theme2      TEXT,
+    theme3      TEXT,
+    theme4      TEXT,
+    conclusion  TEXT,
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ─────────────────────────────────────────────────────────────────
+-- RÉSONNANCE — Notes pour trop tard
+-- ─────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS npt_personnes (
+    id          INTEGER PRIMARY KEY,
+    prenom      TEXT    NOT NULL,
+    nom         TEXT    NOT NULL DEFAULT '',
+    liens       TEXT    NOT NULL DEFAULT '',  -- comma-separated: "Famille,Amis"
+    etat        TEXT    NOT NULL DEFAULT 'En vie et proche'
+                        CHECK (etat IN ('En vie et proche', 'En vie et distant', 'Mort')),
+    proximite   INTEGER,                      -- 0–100
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+    updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS npt_notes (
+    id          INTEGER PRIMARY KEY,
+    personne_id INTEGER NOT NULL REFERENCES npt_personnes(id) ON DELETE CASCADE,
+    date_note   TEXT,                         -- ISO "2026-05-23", NULL si non daté
+    contenu     TEXT    NOT NULL,
+    source      TEXT    NOT NULL DEFAULT 'manual'
+                        CHECK (source IN ('manual', 'notion')),
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_npt_notes_personne ON npt_notes(personne_id, date_note DESC);
 
 CREATE VIEW IF NOT EXISTS v_net_worth_actuel AS
 SELECT

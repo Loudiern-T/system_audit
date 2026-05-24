@@ -1,31 +1,14 @@
 from __future__ import annotations
 
-import os
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any
 
 import requests
 
-try:
-    from dotenv import load_dotenv
-except ImportError:
-    def load_dotenv(dotenv_path: Path | str | None = None) -> bool:
-        path = Path(dotenv_path) if dotenv_path else Path(".env")
-        if not path.exists():
-            return False
-        for raw_line in path.read_text(encoding="utf-8").splitlines():
-            line = raw_line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
-            key, value = line.split("=", 1)
-            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
-        return True
-
+from src.config import get_secret
 
 NOTION_API_BASE = "https://api.notion.com/v1"
 NOTION_VERSION = "2022-06-28"
-ROOT_DIR = Path(__file__).resolve().parents[1]
 
 
 class NotionAPIError(RuntimeError):
@@ -33,11 +16,10 @@ class NotionAPIError(RuntimeError):
 
 
 class NotionClient:
-    def __init__(self, api_key: str | None = None, env_path: Path | None = None) -> None:
-        load_dotenv(env_path or ROOT_DIR / ".env")
-        resolved_key = api_key or os.getenv("NOTION_API_KEY")
+    def __init__(self, api_key: str | None = None) -> None:
+        resolved_key = api_key or get_secret("notion", "api_key")
         if not resolved_key:
-            raise NotionAPIError("Missing NOTION_API_KEY environment variable.")
+            raise NotionAPIError("Missing secret: notion.api_key")
         self._headers = {
             "Authorization": f"Bearer {resolved_key}",
             "Notion-Version": NOTION_VERSION,
@@ -82,6 +64,44 @@ class NotionClient:
     def patch_database(self, database_id: str, properties: dict) -> dict:
         """Add or update schema properties on a database (creates columns if missing)."""
         return self._request("PATCH", f"/databases/{database_id}", json={"properties": properties})
+
+    def get_page_blocks(self, page_id: str) -> list[dict]:
+        result = self._request("GET", f"/blocks/{page_id}/children?page_size=100")
+        return result.get("results", [])
+
+    def append_paragraph(self, page_id: str, text: str) -> dict:
+        return self._request(
+            "POST",
+            f"/blocks/{page_id}/children",
+            json={
+                "children": [
+                    {
+                        "object": "block",
+                        "type": "paragraph",
+                        "paragraph": {"rich_text": [{"type": "text", "text": {"content": text}}]},
+                    }
+                ]
+            },
+        )
+
+    def create_person(
+        self,
+        database_id: str,
+        prenom: str,
+        nom: str,
+        liens: list[str],
+        etat: str,
+        proximite: float | None = None,
+    ) -> dict:
+        props: dict = {
+            "PRENOM": {"title": [{"text": {"content": prenom}}]},
+            "NOM": {"rich_text": [{"text": {"content": nom}}]},
+            "Lien avec moi": {"multi_select": [{"name": lien} for lien in liens]},
+            "Etat de la personne": {"status": {"name": etat}},
+        }
+        if proximite is not None:
+            props["Proximité psychique"] = {"number": proximite / 100.0}
+        return self.create_page(database_id, props)
 
 
 def _week_start(for_date: date | None = None) -> date:
@@ -157,15 +177,18 @@ def upsert_screen_time(
 ) -> dict:
     """Update the weekly Notion page with screen time metrics (same DB as vigueur)."""
     active_client = client or NotionClient()
-    resolved_db_id = database_id or os.getenv("NOTION_DATABASE_ID")
+    resolved_db_id = database_id or get_secret("notion", "database_id")
     if not resolved_db_id:
-        raise NotionAPIError("Missing NOTION_DATABASE_ID environment variable.")
+        raise NotionAPIError("Missing secret: notion.database_id")
 
     # Ensure the DB schema has the required columns (no-op if they already exist)
-    active_client.patch_database(resolved_db_id, {
-        "Temps écran (min)": {"number": {"format": "number"}},
-        "Top apps": {"rich_text": {}},
-    })
+    active_client.patch_database(
+        resolved_db_id,
+        {
+            "Temps écran (min)": {"number": {"format": "number"}},
+            "Top apps": {"rich_text": {}},
+        },
+    )
 
     week_start = _week_start(target_date)
     page = find_week_page(active_client, resolved_db_id, week_start)
@@ -197,18 +220,21 @@ def upsert_finance(
 ) -> dict:
     """Update the weekly Notion page with finance metrics (capital total only)."""
     active_client = client or NotionClient()
-    resolved_db_id = database_id or os.getenv("NOTION_DATABASE_ID")
+    resolved_db_id = database_id or get_secret("notion", "database_id")
     if not resolved_db_id:
-        raise NotionAPIError("Missing NOTION_DATABASE_ID environment variable.")
+        raise NotionAPIError("Missing secret: notion.database_id")
 
     # Ensure schema columns exist (no-op if already present).
     # Checkbox columns are NOT written during update_page — user manages them manually in Notion.
-    active_client.patch_database(resolved_db_id, {
-        "Capital (€)":           {"number": {"format": "number"}},
-        "Investissement PEA":    {"checkbox": {}},
-        "AV Fonds euros":        {"checkbox": {}},
-        "AV UC diversifiés":     {"checkbox": {}},
-    })
+    active_client.patch_database(
+        resolved_db_id,
+        {
+            "Capital (€)": {"number": {"format": "number"}},
+            "Investissement PEA": {"checkbox": {}},
+            "AV Fonds euros": {"checkbox": {}},
+            "AV UC diversifiés": {"checkbox": {}},
+        },
+    )
 
     week_start = _week_start(target_date)
     page = find_week_page(active_client, resolved_db_id, week_start)
@@ -232,18 +258,21 @@ def upsert_vigueur(
     client: NotionClient | None = None,
 ) -> dict:
     active_client = client or NotionClient()
-    resolved_db_id = database_id or os.getenv("NOTION_DATABASE_ID")
+    resolved_db_id = database_id or get_secret("notion", "database_id")
     if not resolved_db_id:
-        raise NotionAPIError("Missing NOTION_DATABASE_ID environment variable.")
+        raise NotionAPIError("Missing secret: notion.database_id")
 
     # Ensure all vigueur columns exist in the DB schema (no-op if already present)
-    active_client.patch_database(resolved_db_id, {
-        "CTL":           {"number": {"format": "number"}},
-        "ATL":           {"number": {"format": "number"}},
-        "TSB":           {"number": {"format": "number"}},
-        "CTL Δ S-1":     {"number": {"format": "number"}},
-        "VO2max":        {"number": {"format": "number"}},
-    })
+    active_client.patch_database(
+        resolved_db_id,
+        {
+            "CTL": {"number": {"format": "number"}},
+            "ATL": {"number": {"format": "number"}},
+            "TSB": {"number": {"format": "number"}},
+            "CTL Δ S-1": {"number": {"format": "number"}},
+            "VO2max": {"number": {"format": "number"}},
+        },
+    )
 
     week_start = _week_start(target_date)
     page = find_week_page(active_client, resolved_db_id, week_start)

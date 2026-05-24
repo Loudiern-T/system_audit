@@ -1,22 +1,23 @@
 from __future__ import annotations
 
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
-from src.database.connection import db_session
 from src.core.system_engine import get_or_create_week_id, trigger_cascade_week
+from src.database.connection import db_session
+
+_TZ = ZoneInfo("Europe/Paris")
 
 
 def start_focus_session(channel: str = "local") -> tuple[bool, str]:
     """Démarre une session de deep work si aucune n'est déjà active. Règle R6."""
-    now = datetime.now()
+    now = datetime.now(_TZ)
     date_session = now.strftime("%Y-%m-%d")
     heure_debut = now.strftime("%H:%M")
     week_id = get_or_create_week_id(date_session)
 
     with db_session() as conn:
-        active = conn.execute(
-            "SELECT id FROM focus_sessions WHERE heure_fin IS NULL"
-        ).fetchone()
+        active = conn.execute("SELECT id FROM focus_sessions WHERE heure_fin IS NULL").fetchone()
         if active:
             return False, "Une session est déjà en cours."
 
@@ -36,7 +37,7 @@ def start_focus_session(channel: str = "local") -> tuple[bool, str]:
 
 def stop_focus_session() -> tuple[bool, str]:
     """Ferme la session active, calcule la durée et déclenche la cascade."""
-    now = datetime.now()
+    now = datetime.now(_TZ)
     heure_fin = now.strftime("%H:%M")
 
     with db_session() as conn:
@@ -63,9 +64,7 @@ def stop_focus_session() -> tuple[bool, str]:
 def get_active_session() -> dict | None:
     """Retourne la session en cours ou None."""
     with db_session() as conn:
-        row = conn.execute(
-            "SELECT * FROM focus_sessions WHERE heure_fin IS NULL"
-        ).fetchone()
+        row = conn.execute("SELECT * FROM focus_sessions WHERE heure_fin IS NULL").fetchone()
     return dict(row) if row else None
 
 
